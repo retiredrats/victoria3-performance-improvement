@@ -6,6 +6,10 @@
 using namespace v3mac::balance;
 
 int main() {
+    assert(native_schedule("UpdateBuildingSpendingPriorities_Stage2, void"));
+    assert(native_schedule("UpdateStateInfrastructure::Prepare"));
+    assert(!native_schedule("UpdateBuildingSpendingPriorities_Stage1"));
+    assert(!native_schedule("UpdateStateInfrastructureOther"));
     assert(grain_pieces(2000, 18, .0003f, .000005f, 2000, 18) == 72);
     assert(grain_pieces(2000, 18, .0003f, .0002f, 2000, 18) == 432);
     assert(grain_pieces(2000, 18, .0003f, 0, 1900, 18) == 432);

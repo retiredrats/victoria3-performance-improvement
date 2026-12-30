@@ -3,6 +3,7 @@
 
 用法: play.py [--check] [--mod-aware] [游戏参数...]
   --check   只检查补丁和游戏版本，不启动
+  --modern      单独启用 Cold War Era 或 UNIPOLAR 时选择专项实验配置。
   --mod-aware   检查当前模组组合并按内容选择实验优化。可搭配 --check 预览。
 其余参数原样传给游戏。补丁日志写在 .local/play.log。
 """
@@ -97,13 +98,21 @@ def mod_profile(arguments):
         report = workshop.inspect_set([Path(m['path']) for m in content['enabledMods']])
     except (OSError, ValueError, KeyError, TypeError) as exc:
         raise Problem(f'无法核对模组组合，未启动游戏。{exc}') from exc
-    options = workshop.profile(report)
+    try:
+        options = workshop.profile(report, modern='--modern' in arguments)
+    except ValueError as exc:
+        raise Problem(str(exc)) from exc
     off = set(os.environ.get('V3PERF_OFF', '').split(','))
     for key, parent in [('V3PERF_GRAIN', 'balance'), ('V3PERF_WIDE_NEEDS', 'substitution')]:
         if parent in off or 'all' in off or key in os.environ:
             options.pop(key, None)
+    if '--modern' in arguments:
+        if os.environ.get('V3PERF_GRAIN') == '1':
+            raise Problem('请取消 V3PERF_GRAIN=1，专项配置不使用额外的短任务分组。')
+        if 'all' in off or 'V3PERF_MODERN' in os.environ:
+            options.pop('V3PERF_MODERN', None)
     print(f"已选 {len(report['mods'])} 个模组，发现 {len(report['shared_paths'])} 个同名定义文件。")
-    print('本次自动添加的实验选项为 ' + (', '.join(options) or '无') + '。')
+    print('本次自动添加的设置为 ' + (', '.join(f'{k}={v}' for k, v in options.items()) or '无') + '。')
     print('检查仅覆盖模组声明与文件清单，尚需实机验证。')
     return options
 
@@ -130,11 +139,11 @@ def main(argv):
         return 0
     try:
         verify()
-        options = mod_profile(argv) if '--mod-aware' in argv else {}
+        options = mod_profile(argv) if '--mod-aware' in argv or '--modern' in argv else {}
         if '--check' in argv:
             print('检查通过: 补丁和游戏版本一致。')
             return 0
-        launch([a for a in argv if a != "--mod-aware"], options)
+        launch([a for a in argv if a not in ("--mod-aware", "--modern")], options)
     except Problem as problem:
         print(problem, file=sys.stderr)
         return 1

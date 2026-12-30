@@ -3,9 +3,15 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
+#include <string_view>
 #include <vector>
 
 namespace v3mac::balance {
+
+inline bool native_schedule(std::string_view task) {
+    const auto name = task.substr(0, task.find_first_of(", :<("));
+    return name == "UpdateBuildingSpendingPriorities_Stage2" || name == "UpdateStateInfrastructure";
+}
 
 inline constexpr int kPerThread = 24;
 

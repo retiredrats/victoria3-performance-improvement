@@ -10,6 +10,8 @@ import re
 WORKSHOP = Path.home() / 'Library/Application Support/Steam/steamapps/workshop/content/529340'
 USER = Path.home() / 'Documents/Paradox Interactive/Victoria 3'
 VERSION = '1.15.3'
+# Exact Workshop identities for the standalone replays, not fuzzy title matches.
+MODERN = {'2988303719': '0.99', '3725477773': '1.5.3'}
 GROUPS = {
     'goods': ('goods', 'pop_needs', 'buy_packages', 'production_methods'),
     'ai': ('ai_strategies', 'ai_strategy_plans', 'ai_budget', 'ai_diplomatic_strategies', 'ai_goals'),
@@ -146,14 +148,25 @@ def inspect_set(paths, expected=None):
     return dict(mods=mods, shared_paths={key: value for key, value in owners.items() if len(value) > 1})
 
 
-def profile(report):
+def profile(report, modern=False):
     """Pick experimental switches from the enabled definitions, never from a mod's title."""
     mods = report['mods']
+    if modern:
+        # Match the experiment exactly. In particular, never combine it with
+        # the additional short-job grouping used for generic playsets.
+        if (len(mods) != 1 or mods[0]['id'] not in MODERN or
+                MODERN[mods[0]['id']] != mods[0]['version'] or mods[0]['declared'] != 'match'):
+            raise ValueError('此专项配置适用于单独启用 Cold War Era 0.99 或 UNIPOLAR 1.5.3 的组合。')
+        options = {'V3PERF_MODERN': '1', 'V3PERF_WIDE_NEEDS': '1', 'V3PERF_GRAIN': '0'}
+        if mods[0]['id'] == '2988303719':
+            options['V3PERF_CWE_SAFE'] = '1'
+        return options
     if not mods or any(m['declared'] != 'match' for m in mods):
         return {}
     touched = {area for m in mods for area in m['areas']}
     options = {}
-    if touched & {'population', 'ai', 'goods', 'construction', 'script', 'events'}:
+    if (not any(m['id'] in MODERN for m in mods) and
+            touched & {'population', 'ai', 'goods', 'construction', 'script', 'events'}):
         options['V3PERF_GRAIN'] = '1'
     if 'pop_needs' in touched:
         options['V3PERF_WIDE_NEEDS'] = '1'

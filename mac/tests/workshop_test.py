@@ -24,6 +24,24 @@ class WorkshopTests(unittest.TestCase):
         (path / '.metadata/metadata.json').write_text(json.dumps(data))
         return path
 
+    def test_modern(self):
+        extra = self.mod('other', 'X')
+        for key, version in ws.MODERN.items():
+            mod = self.mod(key, 'Conversion', version='1.15.*')
+            (mod / 'common/pop_needs').mkdir(parents=True)
+            m = ws.inspect_set([mod])
+            self.assertNotIn('V3PERF_GRAIN', ws.profile(m))
+            with self.assertRaises(ValueError):
+                ws.profile(m, modern=True)  # wrong mod version
+            m['mods'][0]['version'] = version
+            expected = {'V3PERF_MODERN': '1', 'V3PERF_GRAIN': '0', 'V3PERF_WIDE_NEEDS': '1'}
+            if key == '2988303719':
+                expected['V3PERF_CWE_SAFE'] = '1'
+            self.assertEqual(ws.profile(m, modern=True), expected)
+            m['mods'].append(ws.info(extra))
+            with self.assertRaises(ValueError):
+                ws.profile(m, modern=True)
+
     def test_versions(self):
         for version in ('1.15.3', '1.15*', '1.15.*', '1.*'):
             self.assertEqual(ws.declared(version), 'match')

@@ -50,6 +50,7 @@ struct Row {
     std::unique_ptr<std::atomic<float>[]> spent;
     std::size_t room = 0;
     float work = 1;                   // seconds, the last time
+    bool use_native = false;
     float peak = 0;
     int previous_count = 0, previous_threads = 0;
     std::uint64_t loops = 0, native_loops = 0;
@@ -83,7 +84,7 @@ void (*job_fill)(Job*, int tasks, const Name*, const void* source, void* schedul
 void (*job_wait)(Job*);
 void (*job_end)(Job*);
 
-bool adaptive_grain;
+bool adaptive_grain, cold_war;
 std::atomic<bool> report_requested;
 std::uint64_t coarsened, saved_claims;
 void snapshot();
@@ -219,7 +220,16 @@ void on_loop(const Descriptor* descriptor, Function* function, void* scheduler, 
     const auto* step = read<const char*>(read<const void*>(function->context, 0), 0x48);  // the std::function of this step
     const auto* vtable = read<const void*>(step, 0);
     auto& slot = rows[vtable];
-    if (!slot) slot = std::make_unique<Row>(), slot->name = name_of(vtable);
+    if (!slot) {
+        slot = std::make_unique<Row>();
+        slot->name = name_of(vtable);
+        // The conversion stresses the parallel AI spending pass. Keep both
+        // that pass and the order-sensitive infrastructure update on the
+        // game's scheduler, with the original descriptor and range.
+        slot->use_native = cold_war && native_schedule(slot->name);
+        if (slot->use_native) log("Cold War Era: game scheduler for %s", slot->name.c_str());
+    }
+    if (slot->use_native) return native(descriptor, function, scheduler, name, length, source);
     Row& row = *slot;
     void* const* goals = vtable == goal_loop && count <= 8192 ? read<void* const*>(read<const void*>(step, 8), 0x10) : nullptr;
     const auto start = ticks();
@@ -242,7 +252,9 @@ void on_loop(const Descriptor* descriptor, Function* function, void* scheduler, 
 
 void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks) {
     const char* mode = std::getenv("V3PERF_GRAIN");
-    adaptive_grain = mode && !std::strcmp(mode, "1");
+    const char* cwe = std::getenv("V3PERF_CWE_SAFE");
+    cold_war = cwe && !std::strcmp(cwe, "1");
+    adaptive_grain = !cold_war && mode && !std::strcmp(mode, "1");
     if (adaptive_grain) log("balance adaptive grain enabled");
     std::size_t length = sizeof slow_cores;
     if (sysctlbyname("hw.perflevel1.logicalcpu", &slow_cores, &length, nullptr, 0)) slow_cores = 0;  // all alike

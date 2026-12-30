@@ -97,7 +97,10 @@ __attribute__((constructor)) void start() {
     decide_counting();  // before the loop below edits the environment
     const char* every = std::getenv("V3PERF_SHADOW");
     const std::string shadow = every ? every : "";
+    const char* cwe = std::getenv("V3PERF_CWE_SAFE");
+    const bool cold_war = cwe && !std::strcmp(cwe, "1");
     for (auto& f : features) {
+        if (cold_war && !std::strcmp(f.name, "invest_parallel")) continue;
         if (f.experiment) {
             const char* flag = std::getenv(f.experiment);
             if (!flag || std::strcmp(flag, "1")) continue;
