@@ -2,7 +2,7 @@
 
 对照对象是上游 `v0.5.1`（清单见 [ARCHITECTURE.md](../../docs/ARCHITECTURE.md) 第 2 节），已合并到 PR #16。**Mac 版没有复现全部功能。** 目标是保持模拟结果一致。实验项默认关闭，验证范围见[整合记录](INTEGRATION.md)。
 
-**范围**：只针对无 Mod 的原版、只开 Victorian Century，以及 Victorian Century 加 Morgenröte（连同两者的兼容补丁）的游戏，其他 Mod 组合不测试。联机功能不移植，联机时补丁自动走原版。
+**原移植分支的测试范围**包括无 Mod 的原版、只开 Victorian Century，以及 Victorian Century 加 Morgenröte（连同两者的兼容补丁）的游戏。本 fork 的额外模组验证见[工坊模式](WORKSHOP.md)。联机功能不移植，联机时补丁自动走原版。
 
 ## 对照表
 
