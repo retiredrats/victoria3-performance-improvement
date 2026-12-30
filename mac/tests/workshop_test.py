@@ -37,7 +37,7 @@ class WorkshopTests(unittest.TestCase):
             expected = {'V3PERF_MODERN': '1', 'V3PERF_GRAIN': '0', 'V3PERF_WIDE_NEEDS': '1'}
             if key == '2988303719':
                 expected['V3PERF_CWE_SAFE'] = '1'
-                expected['V3PERF_OFF'] = 'goods_pool'
+                expected['V3PERF_OFF'] = 'balance'
             self.assertEqual(ws.profile(m, modern=True), expected)
             m['mods'].append(ws.info(extra))
             with self.assertRaises(ValueError):
