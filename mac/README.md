@@ -1,6 +1,6 @@
 # Victoria 3 性能补丁 · Apple Silicon
 
-《维多利亚 3》Steam macOS 版 `1.15.3`（build 27028128，arm64）的原生移植。**没有复现 Windows 版的全部功能**，以保持单机模拟结果为目标。下文历史成绩来自原移植分支。本 fork 的组合测试范围见[整合记录](docs/INTEGRATION.md)。
+《维多利亚 3》Steam macOS 版 `1.15.3`（build 27028128，arm64）的原生移植。**没有复现 Windows 版的全部功能**，以保持单机模拟结果为目标。原移植分支测试了无模组原版、Victorian Century 单独启用，以及 Victorian Century 与 Morgenröte 加兼容补丁的组合。本 fork 的组合测试范围见[整合记录](docs/INTEGRATION.md)。
 
 - [FEASIBILITY.md](docs/FEASIBILITY.md)：可行性分析与风险
 - [PORTING.md](docs/PORTING.md)：与 Windows 版逐项对照、后续顺序
@@ -73,6 +73,7 @@ V3PERF_ADAPTIVE=1 V3PERF_QUEUE_INDEX=1 V3PERF_ISQRT_MEMO=1 python3 mac/scripts/p
 | `token_write` | 写存档时，每写一个两字节的标记都要取一次全局锁，几个线程在这里互相等。改为不取锁，直接读出那个启动后就不再变的数 | 否，写出的内容相同 |
 | `save_zip` | 存档由所有核心一起压缩，原版实际只有三个线程在压。分块方式和压缩级别不变，文件大小不变 | 否，解压后的内容相同，原版可以直接读取 |
 | `unit_number` | 新部队编号由排序查找改为线性查找 | 否，与原版逐项比对 |
+| `balance` | 每天各步骤分给多个线程时，把任务切小，上次耗时最长的先做，并交给快的核心。原版平均分配，常常全体等一个慢的 | 否，只改变先后和分工 |
 | `load_guard` | 修复原版的一处崩溃：载入画面的说明文字引用地图上的州，而此时地图尚未载入 | 否，只在没有游戏状态时返回“无此州” |
 | `pace` | 1.5 秒无键鼠输入时，把 tick 内让渲染插队的间隔由 1 ms 放宽到 50 ms；有输入立即恢复 | 否，只改变出帧时机 |
 | `frame_pace` | 以最高速运行时给画面限帧：无操作约 20 帧/秒；有操作时取显示器刷新率和游戏设置里帧率上限的较低者。主循环照常运行，上一个 tick 一结束就发出下一个，不再等画面 | 否，只改变出帧时机 |
@@ -95,7 +96,7 @@ V3PERF_ADAPTIVE=1 V3PERF_QUEUE_INDEX=1 V3PERF_ISQRT_MEMO=1 python3 mac/scripts/p
 | `V3PERF_GUI_MS=0..1000` | 无操作时界面数值的刷新间隔，`0` 关闭，默认 200 |
 | `V3PERF_PACE_ALWAYS=1` | 测速用：忽略键鼠输入 |
 | `V3PERF_SHADOW=N` | 每 N 次调用让原版同时计算并比对，日志中 `mismatched` 必须为 0。`V3PERF_SHADOW_ONLY=功能,功能` 只校验指定的功能，快得多 |
-| `V3PERF_SPLIT=1` | 扩展队列索引不支持此选项，测试队列时先取消 `V3PERF_QUEUE_INDEX`。同一局里让原版与新代码轮流处理调用，分别计时（支持 `pop_set`、`migration_sort`、`migration_scan`、`migration_table`、`movement_predict`、`queue_valid`、`ship_usage`、`path_reach`、`route_memo`、`unit_supply`、`unit_count`、`naval`、`army_power`、`state_trades`、`substitution`、`yield`，以及 `invest_parallel`、`order_memo`、`legitimacy`、`goods_pool`、`prestige_cost`、`pop_strength`、`sol_modifiers`、`unit_modifier`、`modifier_add`、`flag_strings`）；`db_access` 改为启动后测一次单次调用的耗时 |
+| `V3PERF_SPLIT=1` | 扩展队列索引不支持此选项，测试队列时先取消 `V3PERF_QUEUE_INDEX`。同一局里让原版与新代码轮流处理调用，分别计时（支持 `pop_set`、`migration_sort`、`migration_scan`、`migration_table`、`movement_predict`、`queue_valid`、`ship_usage`、`path_reach`、`route_memo`、`unit_supply`、`unit_count`、`naval`、`army_power`、`state_trades`、`substitution`、`yield`，以及 `invest_parallel`、`order_memo`、`legitimacy`、`goods_pool`、`prestige_cost`、`pop_strength`、`sol_modifiers`、`unit_modifier`、`modifier_add`、`flag_strings`）；`db_access` 改为启动后测一次单次调用的耗时。`V3PERF_SPLIT=balance` 只轮换并行循环的分派方式，要同时设 `V3PERF_DIAG=1` 才会写进日志 |
 | `V3PERF_DIAG=1` | 启用 `diag`。只计时，不启用热路径计数，对耗时没有可测的影响 |
 | `V3PERF_TEST_PORTRAIT=10:人物,人物…` | 测试用：从第 10 个 tick 起，每个 tick 替界面发一条肖像命令，人物填存档 `character_manager` 里的编号 |
 | `V3PERF_TEST_SAVE=N` | 测试用：每次自动存档前，先写 N 份玩家平时得到的那种二进制压缩存档（`played.v3`），并在日志里记录耗时 |
@@ -147,6 +148,9 @@ python3 mac/scripts/ab.py 场景 --rounds 3 native old:V3PERF_OFF=pop_set new:V3
 - **找热点先用 `diag` 看单 tick 最坏值**，再对准那几天用 `bench.py --start … --sample` 采样。平均采样漏掉过占一半时间的投资尖峰。
 - **迭代计算先数轮数**：“每州选一笔最好的贸易，再全部重选”在 VC 里要转四千轮，原版只有十几轮。单看一轮并不慢，累积起来却是最大的一块。轮与轮之间只有少数输入变化时，保存上一轮的输入和结果，比对后只重算变化的部分，见 `trade_memo.hpp`。
 - **小批量也值得分派**：只剩几个州的轮次改在本线程直接算，反而更慢：不超过两个州时慢 3%，不超过八个州时慢 23%。用自旋等待的线程池，唤醒一次只要几微秒，先量再改。
+- **快慢核心要区别对待**：M 系列芯片的能效核做同样的活要两倍多的时间。把最长的任务交给它，全体都要等。`balance.hpp` 让能效核先拿短任务，算得完才碰长任务。
+- **只改分派，也可能改变结果**：循环的最后一块任务往往还负责收尾，`balance` 因此让最后一块始终最后发出。改动任何并行循环后，都要在几个场景里比对存档。
+- **同一局对照有两种假象**。严格一次原版、一次新代码轮流时，会与“每天四个 tick”合拍，一边总是分到较重的那种 tick，所以 `split.hpp` 用不规则的次序。给外层循环计时的时候，里层的功能不能跟着轮换，否则工作线程上跑的是原版代码，时间却算在外层头上，因此 `balance` 有单独的开关。
 - **评分类只读阶段用 `frozen_memo.hpp` 做共享记忆**：每个阶段一个代号，槽位每代只认领一次，阶段重叠时自动停用。
 - **不要按原始字节比较或散列游戏的结构体**。字段之间的空隙没有初始化，内容每次都不同：`invest_parallel` 按字节比较订单时几乎从不命中，改为逐个比较有意义的字段后命中率为 99%。
 - **只读锁也会抢**。多个线程同时取同一把读写锁的读锁，都要改写锁上的计数，等于互相排队。数据启动后不再变时，用一次原子读取代替，见 `token_write.cpp` 和 `flag_strings.cpp`。共享对象的引用计数同理，见 `sol_modifiers.cpp`。

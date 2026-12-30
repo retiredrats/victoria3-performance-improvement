@@ -124,7 +124,7 @@ void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks) {
 }
 
 void report() {
-    if (!counters) pace::report(), frame_pace::report();
+    if (!counters) pace::report(), frame_pace::report(), balance::report();
     pthread_mutex_lock(&mutex);
     std::vector<std::pair<const void*, Row>> top(rows.begin(), rows.end());
     pthread_mutex_unlock(&mutex);

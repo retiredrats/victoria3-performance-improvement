@@ -60,6 +60,7 @@ Feature features[] = {
     {"substitution", substitution::collect, substitution::report},
     {"token_write", token_write::collect, token_write::report},
     {"save_zip", save_zip::collect, save_zip::report},
+    {"balance", balance::collect, balance::report},
     {"load_guard", load_guard::collect, load_guard::report},
     {"pace", pace::collect, pace::report, pace::start},
     {"frame_pace", frame_pace::collect, frame_pace::report},  // these two need pace for its idle()

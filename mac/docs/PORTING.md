@@ -2,7 +2,7 @@
 
 对照对象是上游 `v0.5.1`（清单见 [ARCHITECTURE.md](../../docs/ARCHITECTURE.md) 第 2 节），已合并到 PR #16。**Mac 版没有复现全部功能。** 目标是保持模拟结果一致。实验项默认关闭，验证范围见[整合记录](INTEGRATION.md)。
 
-**范围**：只针对无 Mod 的原版和只开 Victorian Century 的游戏，其他 Mod 组合不测试。联机功能不移植，联机时补丁自动走原版。
+**范围**：只针对无 Mod 的原版、只开 Victorian Century，以及 Victorian Century 加 Morgenröte（连同两者的兼容补丁）的游戏，其他 Mod 组合不测试。联机功能不移植，联机时补丁自动走原版。
 
 ## 对照表
 
@@ -21,7 +21,7 @@
 | `migration_commit_fast` | 部分 | 计算阶段：`migration_sort` 每州只评分一次，`migration_scan` 每个文化只筛选一次人口，`migration_table` 每个文化只评判一次目的地。提交阶段（`DoMigration`）约 2.8%，尚未处理 |
 | `cnpm_fast` | 已覆盖 | `movement_predict`。上游用多线程算出精确支持率；调用处只拿它和门槛比较，所以这里按影响从大到小计算，上下界能定结论就停，单线程即可 |
 | `invest_eval_fast` | 待测 | 合并投资估价里的商品循环，与 `invest` 是同一个热点 |
-| `multicore_boost` | 待测 | 可借鉴的是细分 `UpdateStateTrades` 三批任务，以及 `UpdateAI` 从长到短派发。线程池配额部分依赖 Windows 优先级 |
+| `multicore_boost` | 已覆盖 | `balance` 对每个 tick 步骤都细分任务、从长到短派发，`UpdateAI` 按“国家＋目标”记住耗时，见下文“任务分派”。线程池配额依赖 Windows 优先级，不移植 |
 | `stream_save` | 待测 | 边压缩边释放存档分段，降低存档时的内存峰值。Mac 上未压缩的内容是一整块（VC 1878 为 223 MB），要先弄清它如何增长 |
 | `low_mem_gfx` | 不做 | Mac 版默认就开着纹理流式加载，见下文“内存” |
 | `gui_update_skip` | 已覆盖 | `gui_pace`：无操作时控件数值每 200 ms 刷新一次。上游按 4 个 tick 计，这里按时间计，与游戏快慢无关 |
@@ -39,7 +39,7 @@
 | `modifiers` | 已覆盖 | `modifier_add`。早先按 8 Mod 存档估为 0.5%，但原版 1880 里合并加成占单个工作线程的 17%，清空加成表另占 9% |
 | `pop_qual_fast`、`employment_commit_fast` | 暂缓 | 约 0.12% |
 | `diplomacy_fast` | 暂缓 | 低于 0.4% |
-| `pricing_grain`、`market_grain`、`construction_grain` | 暂缓 | 试过把所有并行循环统一调细，没有收益。没有逐项试过 |
+| `pricing_grain`、`market_grain`、`construction_grain` | 已覆盖 | 只把所有循环统一调细没有收益；`balance` 切细之后再按上次的耗时排序，见下文“任务分派”。只管 tick 步骤这一层，步骤内部再开的循环仍由原版分派 |
 | `release_short_label` | 不做 | 省的是 MSVC 短字符串的堆分配。标签长 19 字节，libc++ 可以就地存放 |
 | 进房重建、编队区域排序、`oos_checksum_fast`、`infra_sync_fix` | 不做 | 联机功能 |
 | `V3Scheduler.dll` | 不做 | 依赖 Windows CPU Sets 和 EcoQoS |
@@ -60,7 +60,7 @@
 | 修正器 | 4.9% | 1.4% |
 | 人口增长 | 3.0% | 2.5% |
 
-**Mac 版独有**：`unit_supply`、`unit_count`（部队单位去重）、`naval`（海军登陆）、`goods`（商品读取）、`db_access`（数据库读取）、`ship_usage`（顶栏造船用量）、`profession_cap`（职业人数上限）、`unit_number`（部队编号）、`dead_pop`（合并人口的除名）、`order_memo`（建造效率）、`goods_pool`（商品表运算）、`prestige_cost`（特色商品比例）、`sol_modifiers`（生活水平加成）、`pop_strength`（政治力量）、`unit_modifier`（部队数值）、`flag_strings`（标记文字）、`legitimacy`（合法性）、`army_power`（批量调动的军队战力）、`migration_table`（移民目的地）、`load_guard`（修复载入时的崩溃）。它们是在 Mac 上采样发现的热点。
+**Mac 版独有**：`unit_supply`、`unit_count`（部队单位去重）、`naval`（海军登陆）、`goods`（商品读取）、`db_access`（数据库读取）、`ship_usage`（顶栏造船用量）、`profession_cap`（职业人数上限）、`unit_number`（部队编号）、`dead_pop`（合并人口的除名）、`order_memo`（建造效率）、`goods_pool`（商品表运算）、`prestige_cost`（特色商品比例）、`sol_modifiers`（生活水平加成）、`pop_strength`（政治力量）、`unit_modifier`（部队数值）、`flag_strings`（标记文字）、`legitimacy`（合法性）、`army_power`（批量调动的军队战力）、`migration_table`（移民目的地）、`balance`（按耗时和核心快慢分派）、`load_guard`（修复载入时的崩溃）。它们是在 Mac 上采样发现的热点。
 
 ## 画面与模拟的相互等待
 
@@ -163,6 +163,22 @@
 - `migration_table`：每个文化从每个出发州移民时，都把全部目的地重新排序，再逐个查该国是否歧视这个文化、该州是不是它的家园。这些都与出发州无关，所以每个国家、每个文化只做一次，剩下的是纯算术（`migration_table.hpp`）。
 
 表格只在一个国家的任务之内有效：任务开始收集歧视情况时（`CollectDiscrimination`）全部作废。
+
+## 任务分派
+
+一个 tick 有两百多个步骤，多数是并行循环，每个循环都要等最后一个线程。原版把国家、州或人口按个数平均分，既不知道哪一份特别慢，也不知道 Mac 的能效核慢一倍多。VC 1878 里，补丁去掉其他浪费之后，13 秒的一局仍有约 3.5 秒在等最后一个线程。
+
+**`balance` 的做法**：
+
+- 每个循环最多切成“线程数 × 24”份，记住每一份上次的耗时，折算成快核心的时间。
+- 比平均长得多的几份排在最前，由性能核从最长的开始拿。能效核先拿短的，只有估计能在循环结束前做完时，才从长任务里最短的一端拿。
+- `UpdateAI` 的任务名单每次都不同，所以按“国家＋目标种类”记耗时，不按位置记。原版给几种目标写死的权重不再使用。
+- 模拟线程自己立刻开始干活，不等线程池轮到它。
+- 工作量不到 0.1 ms 的循环仍走原版。联机和记录随机数的模式也走原版。
+
+为什么不影响结果：原版本来就让任务在互相抢跑的线程上执行，核心数也因机器而异，所以结果不能依赖先后。各场景的存档都与原版一致。唯一的例外是最后一份，它往往兼管收尾，所以始终最后发出。
+
+剩下的极限是单个最长的任务。VC 1878 的 `UpdateAI` 总耗时 1.05 秒，其中 0.95 秒就是每次最长的那个目标，再快只能拆开目标本身。
 
 ## 自动存档
 

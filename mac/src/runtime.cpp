@@ -1,4 +1,5 @@
 #include "runtime.hpp"
+#include "split.hpp"
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
@@ -243,7 +244,7 @@ void log(const char* format, ...) {
 
 bool counters = false;
 thread_local bool timing = false;
-void decide_counting() { counters = std::getenv("V3PERF_SHADOW") || std::getenv("V3PERF_SPLIT"); }
+void decide_counting() { counters = std::getenv("V3PERF_SHADOW") || Split::on(); }
 
 bool listed(const char* variable, std::string_view name, bool unset) {
     const char* text = std::getenv(variable);

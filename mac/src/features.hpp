@@ -174,6 +174,11 @@ void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
 void report();
 }
 
+namespace v3mac::balance {
+void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
+void report();
+}
+
 namespace v3mac::load_guard {
 void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
 void report();
