@@ -1,17 +1,25 @@
 #include "../src/balance.hpp"
 #include <cstdio>
+#include <cassert>
 #include <random>
 
 using namespace v3mac::balance;
 
 int main() {
+    assert(grain_pieces(2000, 18, .0003f, .000005f, 2000, 18) == 72);
+    assert(grain_pieces(2000, 18, .0003f, .0002f, 2000, 18) == 432);
+    assert(grain_pieces(2000, 18, .0003f, 0, 1900, 18) == 432);
+    assert(grain_pieces(2000, 18, .0003f, 0, 2000, 8) == 432);
+    assert(grain_pieces(2000, 18, .002f, .00001f, 2000, 18) == 432);
     std::mt19937_64 random(1);
     const auto below = [&](int n) { return static_cast<int>(random() % static_cast<std::uint64_t>(n)); };
     long checks = 0, failures = 0, heavy = 0;
     std::vector<float> cost;
     std::vector<std::int32_t> order;
     for (int round = 0; round < 20000; ++round) {
-        const int threads = 1 + below(16), count = 1 + below(round % 3 ? 300 : 90000), begin = below(3) ? 0 : below(1000), n = pieces(count, threads);
+        const int threads = 1 + below(16), count = 1 + below(round % 3 ? 300 : 90000), begin = below(3) ? 0 : below(1000), n = round % 2 ? pieces(count, threads)
+            : grain_pieces(count, threads, (1 + below(125)) * threads * 1e-6f, 2e-6f, count, threads);
+        failures += n < std::min(threads, count) || n > pieces(count, threads);
         // Together the pieces cover every index once.
         int at = begin;
         for (int i = 0; i < n; ++i) {

@@ -50,7 +50,8 @@ struct Row {
     std::unique_ptr<std::atomic<float>[]> spent;
     std::size_t room = 0;
     float work = 1;                   // seconds, the last time
-    bool goals = false;
+    float peak = 0;
+    int previous_count = 0, previous_threads = 0;
     std::uint64_t loops = 0, native_loops = 0;
     double wall = 0, worked = 0, longest = 0;
     Split split;
@@ -81,6 +82,11 @@ void (*job_begin)(Job*, int tasks);
 void (*job_fill)(Job*, int tasks, const Name*, const void* source, void* scheduler, int priority);
 void (*job_wait)(Job*);
 void (*job_end)(Job*);
+
+bool adaptive_grain;
+std::atomic<bool> report_requested;
+std::uint64_t coarsened, saved_claims;
+void snapshot();
 
 int slow_cores = 0;  // their numbers come first
 bool on_fast_core() {
@@ -121,7 +127,16 @@ void work(Run& run, bool leader) {
 
 void balanced(const Descriptor* descriptor, Function* function, Row& row, void* scheduler, const char* name, std::uint64_t length, const void* source, void* const* goals) {
     const int count = descriptor->end - descriptor->begin, threads = descriptor->threads;
-    const int n = goals ? count : pieces(count, threads);
+    const int full = goals ? count : pieces(count, threads);
+    const int n = adaptive_grain && !goals
+        ? grain_pieces(count, threads, row.work, row.peak, row.previous_count, row.previous_threads)
+        : full;
+    if (n != full) {
+        ++coarsened;
+        saved_claims += static_cast<std::uint64_t>(full - n);
+    }
+    row.previous_count = count;
+    row.previous_threads = threads;
     const auto size = static_cast<std::size_t>(n);
     if (row.room < size) {
         row.room = size * 3 / 2;
@@ -177,6 +192,7 @@ void balanced(const Descriptor* descriptor, Function* function, Row& row, void* 
         }
     }
     row.work = static_cast<float>(static_cast<double>(sum) * seconds_per_tick());
+    row.peak = static_cast<float>(static_cast<double>(most) * seconds_per_tick());
     row.worked += static_cast<double>(row.work);
     row.longest += static_cast<double>(most) * seconds_per_tick();
 }
@@ -198,6 +214,8 @@ void on_loop(const Descriptor* descriptor, Function* function, void* scheduler, 
     // One caller only, ExecuteTickTask, and not its variant that logs random numbers.
     if (multiplayer() || function->body != at<Body>(0x101181470) || descriptor->type == 3 || descriptor->threads < 2 || count < 2)
         return native(descriptor, function, scheduler, name, length, source);
+    // The reporter must not traverse the live map while it is being rehashed.
+    if (report_requested.load(std::memory_order_relaxed) && report_requested.exchange(false)) snapshot();
     const auto* step = read<const char*>(read<const void*>(function->context, 0), 0x48);  // the std::function of this step
     const auto* vtable = read<const void*>(step, 0);
     auto& slot = rows[vtable];
@@ -223,6 +241,9 @@ void on_loop(const Descriptor* descriptor, Function* function, void* scheduler, 
 } // namespace
 
 void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks) {
+    const char* mode = std::getenv("V3PERF_GRAIN");
+    adaptive_grain = mode && !std::strcmp(mode, "1");
+    if (adaptive_grain) log("balance adaptive grain enabled");
     std::size_t length = sizeof slow_cores;
     if (sysctlbyname("hw.perflevel1.logicalcpu", &slow_cores, &length, nullptr, 0)) slow_cores = 0;  // all alike
     static void *loop_at, *weights_at = at<void*>(0x100e3cb20), *unused;
@@ -238,7 +259,12 @@ void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks) {
     hooks.push_back({&weights_at, at<void*>(0x100e3d1b4), &unused});
 }
 
-void report() {
+void report() { report_requested.store(true, std::memory_order_relaxed); }
+
+namespace {
+// Runs between loops on the simulation thread, only with diagnostics on.
+void snapshot() {
+    if (adaptive_grain) log("grain coarsened=%llu saved_claims=%llu", coarsened, saved_claims);
     std::vector<const Row*> top;
     double wall = 0, work = 0, longest = 0, ideal = 0;
     for (const auto& [_, row] : rows) {
@@ -256,4 +282,5 @@ void report() {
     }
 }
 
+} // namespace
 } // namespace v3mac::balance

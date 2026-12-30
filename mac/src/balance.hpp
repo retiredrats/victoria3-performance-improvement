@@ -11,6 +11,19 @@ inline constexpr int kPerThread = 24;
 
 inline int pieces(int count, int threads) { return std::min(count, threads * kPerThread); }
 
+// Short, relatively uniform loops can spend more time claiming little ranges
+// than doing the work. Pick a stable tier from the last measured total.
+// A cold start, a hot spot or a change in shape keeps the original granularity.
+inline int grain_pieces(int count, int threads, float seconds, float peak,
+                        int previous_count, int previous_threads) {
+    const int full = pieces(count, threads);
+    if (count != previous_count || threads != previous_threads || !(seconds > 0) ||
+        peak * threads > seconds * 0.75f) return full;
+    const float per_worker = seconds / threads;
+    const int tier = per_worker < 32e-6f ? 4 : per_worker < 64e-6f ? 8 : per_worker < 96e-6f ? 12 : kPerThread;
+    return std::min(full, tier * threads);
+}
+
 struct Range { std::int32_t begin, end; };
 inline Range piece(int begin, int count, int pieces, int index) {
     const auto edge = [&](int i) { return begin + static_cast<std::int32_t>(std::int64_t{count} * i / pieces); };

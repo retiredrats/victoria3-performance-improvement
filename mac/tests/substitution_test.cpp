@@ -8,19 +8,20 @@
 using namespace v3mac;
 
 namespace {
-constexpr int kGoods = 55;
+constexpr int kGoods = 128;
 struct alignas(8) Good { std::uint8_t bytes[0x40]; } goods[kGoods];
 struct Pool {
     std::int64_t numbers[kGoods]{};
     alignas(8) std::uint8_t bytes[0x50]{};
     Pool() { const auto* p = numbers; std::memcpy(bytes + 8, &p, 8); }
     void set(int i, std::int64_t value) {
-        auto bits = read<std::uint64_t>(bytes, 0x20);
+        const auto word = 0x20 + 8 * (i / 64);
+        auto bits = read<std::uint64_t>(bytes, word);
         numbers[i] = value;
-        bits = value ? bits | 1ull << i : bits & ~(1ull << i);
-        std::memcpy(bytes + 0x20, &bits, 8);
+        bits = value ? bits | 1ull << (i % 64) : bits & ~(1ull << (i % 64));
+        std::memcpy(bytes + word, &bits, 8);
     }
-    std::int64_t get(int i) const { return read<std::uint64_t>(bytes, 0x20) >> i & 1 ? numbers[i] : 0; }
+    std::int64_t get(int i) const { return read<std::uint64_t>(bytes, 0x20 + 8 * (i / 64)) >> (i % 64) & 1 ? numbers[i] : 0; }
 };
 std::int64_t cost(const void* good) { return read<std::int16_t>(good, 0x34) * fixed::kOne; }
 }
@@ -43,9 +44,9 @@ int main() {
             if (pick(5)) demand.set(i, pick(scale));
         }
         for (int i = 0; i < 3; ++i) change.set(static_cast<int>(pick(kGoods)), pick(scale) - scale / 2);
-        const int count = static_cast<int>(pick(9));
-        alignas(8) std::uint8_t entries[9 * substitution::kEntry]{}, need[0x40]{};
-        int which[9];
+        const int count = round % 10 ? static_cast<int>(pick(9)) : 33 + static_cast<int>(pick(96));
+        alignas(8) std::uint8_t entries[128 * substitution::kEntry]{}, need[0x40]{};
+        int which[128];
         for (int i = 0; i < count; ++i) {
             which[i] = static_cast<int>(pick(kGoods));
             const std::int64_t most = 50000 + pick(100000), least = pick(50000), weight = 10000 + pick(300000);
@@ -63,7 +64,7 @@ int main() {
 
         Pool changed;
         for (int i = 0; i < kGoods; ++i) changed.set(i, supply.get(i) + change.get(i));
-        std::int64_t expected[6]{}, value[2][9], total[2]{};
+        std::int64_t expected[6]{}, value[2][128], total[2]{};
         for (int side = 0; side < 2; ++side)
             for (int i = 0; i < count; ++i) {
                 const auto offered = (side ? changed : supply).get(which[i]);
@@ -84,7 +85,13 @@ int main() {
         substitution::Weights result;
         ++checks;
         empty += total[0] <= 0 || total[1] <= 0;
-        if (!substitution::weigh(result, own, need, change.bytes, supply.bytes, demand.bytes, reserve, cost) || std::memcmp(&result, expected, sizeof(expected))) ++failures;
+        const bool basic = substitution::weigh(result, own, need, change.bytes, supply.bytes, demand.bytes, reserve, cost);
+        if (basic != (count <= 32) || (basic && std::memcmp(&result, expected, sizeof(expected)))) ++failures;
+        if (!substitution::weigh<true>(result, own, need, change.bytes, supply.bytes, demand.bytes, reserve, cost) ||
+            std::memcmp(&result, expected, sizeof(expected))) ++failures;
+        const int too_many = 129;
+        std::memcpy(need + 0x3c, &too_many, 4);
+        if (substitution::weigh<true>(result, own, need, change.bytes, supply.bytes, demand.bytes, reserve, cost)) ++failures;
     }
     std::printf("substitution_test: %llu checks, %llu without supply, %llu failures\n", static_cast<unsigned long long>(checks),
                 static_cast<unsigned long long>(empty), static_cast<unsigned long long>(failures));
