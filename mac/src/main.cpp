@@ -24,6 +24,8 @@ struct Feature {
     const char* experiment = nullptr;  // opt in with 1, still respects V3PERF_OFF
 };
 Feature features[] = {
+    // Register inside invest_parallel and route_memo, so the native verdict is visible in shadow mode.
+    {.name = "decisions", .collect = decisions::collect, .report = decisions::report, .experiment = "V3PERF_DECISIONS"},
     {"ship_queue", ship_queue::collect, ship_queue::report},
     {.name = "isqrt_memo", .collect = isqrt_memo::collect, .report = isqrt_memo::report, .experiment = "V3PERF_ISQRT_MEMO"},
     {"goods", goods::collect, goods::report},

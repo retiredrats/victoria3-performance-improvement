@@ -68,11 +68,32 @@ def task_of(frames):
     return '(between commands)'
 
 
+def decision_of(frames):
+    """Closest concrete command or AI goal, starting with the sampled function.
+
+    A daily tick is itself a command. Its entire simulation is not dispatch
+    work. Skip that outer frame and count a nested command only once.
+    """
+    for frame in frames:
+        if 'CheckForWantedCommands_' in frame:
+            found = re.search(r'CheckForWantedCommands_(\w+)', frame)
+            if found:
+                return 'goal', found[1]
+        if 'CAIGoal::CheckForWantedCommands(' in frame:
+            return 'goal', '(unresolved)'
+        match = re.search(r'\b(C\w+Command)::(\w+)\(', frame)
+        if match and match[1] not in ('CPartialDailyTickCommand', 'CGameCommand'):
+            return 'command', match[1] + '::' + match[2]
+    return None
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('file')
     p.add_argument('-n', type=int, default=30)
+    p.add_argument('--decisions', action='store_true', help='separate concrete AI and command work from the outer tick')
     o = p.parse_args()
+    groups = {'goal': collections.Counter(), 'command': collections.Counter()}
     hot = collections.Counter()
     print('busy%  thread')
     for title, total, rows in parse(o.file):
@@ -83,6 +104,8 @@ def main():
             if not IDLE.search(name):
                 busy += own
                 hot[clean(name)] += own
+                if o.decisions and (where := decision_of([name, *chain])):
+                    groups[where[0]][where[1]] += own
             if session:
                 where = task_of([clean(c) for c in reversed(chain)] + [clean(name)])
                 tasks[where, 'idle' if IDLE.search(name) else 'busy'] += own
@@ -95,6 +118,13 @@ def main():
                 print(f'  {100 * n / total:5.1f}%  {100 * tasks[task, "busy"] / total:5.1f} / {100 * tasks[task, "idle"] / total:5.1f}  {task[:90]}')
             print()
     everything = sum(hot.values())
+    if o.decisions:
+        for kind, group in groups.items():
+            print(f'\n{kind} samples across threads ({sum(group.values())} attributed)')
+            for label, weight in group.most_common(o.n):
+                print(f'  {weight:7} samples  {label}')
+            if everything:
+                print(f'  {100 * sum(group.values()) / everything:.2f}% of {everything} busy samples')
     print('\nself time over all threads')
     for name, n in hot.most_common(o.n):
         print(f'  {100 * n / everything:5.1f}%  {name[:150]}')

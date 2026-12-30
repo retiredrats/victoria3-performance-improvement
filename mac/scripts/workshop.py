@@ -148,16 +148,18 @@ def inspect_set(paths, expected=None):
     return dict(mods=mods, shared_paths={key: value for key, value in owners.items() if len(value) > 1})
 
 
-def profile(report, modern=False):
+def profile(report, modern=False, decisions=False):
     """Pick experimental switches from the enabled definitions, never from a mod's title."""
     mods = report['mods']
-    if modern:
+    if modern or decisions:
         # Match the experiment exactly. In particular, never combine it with
         # the additional short-job grouping used for generic playsets.
         if (len(mods) != 1 or mods[0]['id'] not in MODERN or
                 MODERN[mods[0]['id']] != mods[0]['version'] or mods[0]['declared'] != 'match'):
             raise ValueError('此专项配置适用于单独启用 Cold War Era 0.99 或 UNIPOLAR 1.5.3 的组合。')
         options = {'V3PERF_MODERN': '1', 'V3PERF_WIDE_NEEDS': '1', 'V3PERF_GRAIN': '0'}
+        if decisions:
+            options['V3PERF_DECISIONS'] = '1'
         if mods[0]['id'] == '2988303719':
             options['V3PERF_CWE_SAFE'] = '1'
             options['V3PERF_OFF'] = 'balance'

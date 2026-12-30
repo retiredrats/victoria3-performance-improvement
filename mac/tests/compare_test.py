@@ -1,5 +1,8 @@
 """What the save comparison ignores, and that it ignores nothing else."""
 from pathlib import Path
+from contextlib import redirect_stdout
+import io
+from unittest.mock import patch
 import sys
 import tempfile
 
@@ -61,4 +64,26 @@ assert portraits(world({0: b'QQ==', 1: b'Rg=='}, 11, 6), world({0: b'QQ==', 2: b
 for other in (world({0: b'QQ==', 2: b'Qg=='}, 12, 6), world({0: b'QQ==', 2: b'Qg=='}, 11, 5), world({0: b'QQ=='}, 11, 6),
               world({0: b'QQ==', 2: b'Qg=='}, 11, 6, b'Bob')):
     assert portraits(plain, other) == 0
+# A matching June end state cannot hide a transient March difference.
+with tempfile.TemporaryDirectory() as tmp, redirect_stdout(io.StringIO()):
+    a, b = Path(tmp) / 'a', Path(tmp) / 'b'
+    for run in a, b:
+        (run / 'save games').mkdir(parents=True)
+    left = a / 'save games/autosave_1.v3'
+    right = b / 'save games/autosave_2.v3'
+    left.write_bytes(SAVE)
+    with patch.object(compare_runs, 'read_date', return_value='March'):
+        assert not compare_runs.compare_history(a, b, [])
+        right.write_bytes(SAVE)
+        assert compare_runs.compare_history(a, b, [])
+        right.write_bytes(SAVE.replace(b'treasury=1', b'treasury=0'))
+        assert not compare_runs.compare_history(a, b, [])
+        (b / 'save games/autosave.v3').write_bytes(SAVE)
+        try:
+            compare_runs.checkpoints(b)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError('ambiguous autosave date')
+
 print('compare_test: ok')

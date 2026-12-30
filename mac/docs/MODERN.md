@@ -2,6 +2,8 @@
 
 针对 Steam macOS 1.15.3、Apple Silicon，使用 [Ziyang-Xu 的 c2d151f](https://github.com/Ziyang-Xu/victoria3-performance-improvement-apple-silicon/commit/c2d151f5dd0b519673a0105a7b9bdb4fb6d4927c) 作为直接对照。测试仅覆盖 Cold War Era (1950) 0.99 和 UNIPOLAR 1.5.3 各自单独启用。短期回放无法验证正式战局的稳定性，建议只用存档副本。不要用于联机。
 
+新一轮 [AI 决策和指令执行实验](DECISIONS.md) 使用独立开关。下文的测试数字只适用于原有的 `--modern` 配置。
+
 ## 启动
 
 完成 [Mac 编译](../README.md) 后，在官方启动器选择其中一个模组。在仓库根目录执行以下命令。

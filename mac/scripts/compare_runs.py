@@ -196,10 +196,39 @@ def compare_saves(a, b):
     return same, meta
 
 
+def checkpoints(run):
+    """Index all retained autosaves by in-game date, independent of slot rotation."""
+    by_date = {}
+    for path in (run / 'save games').glob('autosave*.v3'):
+        when = read_date(path)
+        if when in by_date:
+            raise ValueError(f'duplicate autosave date {when} in {run}')
+        by_date[when] = path
+    return by_date
+
+
+def compare_history(a, b, final):
+    left, right = checkpoints(a), checkpoints(b)
+    ok = bool(left and right)
+    for when in sorted(left.keys() | right.keys()):
+        if when not in left or when not in right:
+            print(f'{when} missing in {"A" if when not in left else "B"}')
+            ok = False
+            continue
+        if [left[when], right[when]] == final:
+            continue  # already compared in full
+        print(f'\ncheckpoint {when}')
+        same, _ = compare_saves(left[when], right[when])
+        print('  IDENTICAL' if same else '  DIFFERENT')
+        ok &= same
+    return ok
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('a', type=Path, help='baseline run directory')
     p.add_argument('b', type=Path, help='run directory to compare with it')
+    p.add_argument('--all-saves', action='store_true', help='also compare every retained autosave by game date')
     o = p.parse_args()
     for run in (o.a, o.b):
         if not run.is_dir():
@@ -233,6 +262,8 @@ def main():
         print(f'  B {saves[1].name}  {dates[1]:%Y-%m-%d %H}h  {saves[1].stat().st_size} bytes on disk')
         print('  in-game date: ' + ('same' if dates[0] == dates[1] else 'DIFFERENT'))
         same, meta = compare_saves(*saves)
+        if o.all_saves:
+            same &= compare_history(o.a, o.b, saves)
     except (OSError, ValueError, zipfile.BadZipFile) as error:
         print(f'  cannot read: {error}')
         return 2

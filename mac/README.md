@@ -22,7 +22,7 @@ python3 mac/scripts/play.py     # 带补丁启动游戏（Steam 需已登录）
 
 编译后运行 `mac/Workshop.command --check` 预览当前模组组合，运行 `mac/Workshop.command` 启动。工坊模式按模组内容选择短任务分组和扩展商品需求两项实验优化。见[模组清单、严格回放与测试结果](docs/WORKSHOP.md)。
 
-单独启用 Cold War Era 0.99 或 UNIPOLAR 1.5.3 时，可用 `mac/Workshop.command --modern --check` 预览[现代剧本实验设置和实测范围](docs/MODERN.md)。该模式不会随普通工坊模式自动开启。
+单独启用 Cold War Era 0.99 或 UNIPOLAR 1.5.3 时，可用 `mac/Workshop.command --modern --check` 预览[现代剧本实验设置和实测范围](docs/MODERN.md)。该模式不会随普通工坊模式自动开启。另有单独的 [AI 决策与指令实验](docs/DECISIONS.md)，存在提前退出和计数差异，默认关闭。
 
 ## 本分支的其他实验选项
 

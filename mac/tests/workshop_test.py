@@ -39,9 +39,21 @@ class WorkshopTests(unittest.TestCase):
                 expected['V3PERF_CWE_SAFE'] = '1'
                 expected['V3PERF_OFF'] = 'balance'
             self.assertEqual(ws.profile(m, modern=True), expected)
+            self.assertEqual(ws.profile(m, decisions=True), dict(expected, V3PERF_DECISIONS='1'))
             m['mods'].append(ws.info(extra))
             with self.assertRaises(ValueError):
+                ws.profile(m, decisions=True)
+            with self.assertRaises(ValueError):
                 ws.profile(m, modern=True)
+
+    def test_sample_attribution(self):
+        from profile_report import decision_of
+        outer = ['CPartialDailyTickCommand::InternalExecute()', 'CGameCommand::ExecuteGameCommand()']
+        goal = ['CheckForWantedCommands_ReformGovernment()', 'CAIGoal::CheckForWantedCommands()']
+        check = ['CQueueConstructionCommand::CheckValid()', 'CEventTickCommand::InternalExecute()']
+        self.assertIsNone(decision_of(outer))
+        self.assertEqual(decision_of(goal + outer), ('goal', 'ReformGovernment'))
+        self.assertEqual(decision_of(check + goal + outer), ('command', 'CQueueConstructionCommand::CheckValid'))
 
     def test_versions(self):
         for version in ('1.15.3', '1.15*', '1.15.*', '1.*'):

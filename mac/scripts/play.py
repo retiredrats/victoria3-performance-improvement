@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """带性能补丁启动 Victoria 3（macOS arm64）。
 
-用法: play.py [--check] [--mod-aware] [游戏参数...]
+用法: play.py [--check] [--mod-aware | --modern | --decisions] [游戏参数...]
   --check   只检查补丁和游戏版本，不启动
+  --decisions   在 --modern 基础上试用 AI 和指令优化，仅限单机存档副本。
   --modern      单独启用 Cold War Era 或 UNIPOLAR 时选择专项实验配置。
   --mod-aware   检查当前模组组合并按内容选择实验优化。可搭配 --check 预览。
 其余参数原样传给游戏。补丁日志写在 .local/play.log。
@@ -99,14 +100,15 @@ def mod_profile(arguments):
     except (OSError, ValueError, KeyError, TypeError) as exc:
         raise Problem(f'无法核对模组组合，未启动游戏。{exc}') from exc
     try:
-        options = workshop.profile(report, modern='--modern' in arguments)
+        options = workshop.profile(report, modern='--modern' in arguments, decisions='--decisions' in arguments)
     except ValueError as exc:
         raise Problem(str(exc)) from exc
     off = set(os.environ.get('V3PERF_OFF', '').split(','))
-    for key, parent in [('V3PERF_GRAIN', 'balance'), ('V3PERF_WIDE_NEEDS', 'substitution')]:
+    for key, parent in [('V3PERF_GRAIN', 'balance'), ('V3PERF_WIDE_NEEDS', 'substitution'),
+                        ('V3PERF_DECISIONS', 'decisions')]:
         if parent in off or 'all' in off or key in os.environ:
             options.pop(key, None)
-    if '--modern' in arguments:
+    if '--modern' in arguments or '--decisions' in arguments:
         if 'V3PERF_OFF' in options:
             options['V3PERF_OFF'] = ','.join(sorted((off - {''}) | {options['V3PERF_OFF']}))
         if os.environ.get('V3PERF_GRAIN') == '1':
@@ -141,11 +143,12 @@ def main(argv):
         return 0
     try:
         verify()
-        options = mod_profile(argv) if '--mod-aware' in argv or '--modern' in argv else {}
+        switches = ('--mod-aware', '--modern', '--decisions')
+        options = mod_profile(argv) if any(flag in argv for flag in switches) else {}
         if '--check' in argv:
             print('检查通过: 补丁和游戏版本一致。')
             return 0
-        launch([a for a in argv if a not in ("--mod-aware", "--modern")], options)
+        launch([a for a in argv if a not in switches], options)
     except Problem as problem:
         print(problem, file=sys.stderr)
         return 1
