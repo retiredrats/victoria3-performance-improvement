@@ -134,6 +134,7 @@ def main():
     p.add_argument('--days', type=int, default=120)
     p.add_argument('--game', type=Path, default=GAME)
     p.add_argument('--user', type=Path, default=USER)
+    p.add_argument('--strict-mods', action='store_true', help='require exact text-save playset and record Workshop validation data')
     p.add_argument('--content', type=Path, help='playset (content_load.json); default: the one the launcher last used')
     p.add_argument('--dylib', type=Path, help='library to insert; omit for the unpatched game')
     p.add_argument('--env', action='append', default=[], metavar='K=V')
@@ -161,9 +162,22 @@ def main():
     until = o.until or f'{year}.{month}.2'
     folder = LOCAL / 'runs' / f'{o.name}_{dt.datetime.now():%m%d_%H%M%S}'
     content = json.loads((o.content or o.user / 'content_load.json').read_text('utf-8-sig'))
+    if o.strict_mods:
+        import workshop
+        if not o.save or not content.get('enabledMods'):
+            p.error('--strict-mods requires a modded text save and enabled mods')
+        paths = [Path(x['path']) for x in content['enabledMods']]
+        try:
+            manifest = workshop.inspect_set(paths, workshop.save_mods(o.save))
+        except (ValueError, OSError) as exc:
+            p.error(str(exc))
+        manifest.update(disabledDLC=content.get('disabledDLC', []), enabledUGC=content.get('enabledUGC', []),
+                        start=str(start), end=str(end), until=until, patched=bool(o.dylib))
     mods = playset(content, o.save)
     prepare(folder, o.save and o.save.resolve(strict=True), o.user, content, o.autosave, o.set)
 
+    if o.strict_mods:
+        (folder / 'workshop.json').write_text(json.dumps(manifest, ensure_ascii=False, indent=2))
     exe = o.game / 'binaries/victoria3.app/Contents/MacOS/victoria3'
     env = {k: v for k, v in os.environ.items() if not k.startswith(('DYLD_', 'V3PERF_', 'MIMALLOC_'))}
     env.update(SteamAppId='529340', SteamGameId='529340')
@@ -242,6 +256,8 @@ def main():
     if saves:
         result.update(save_date=str(read_date(saves[-1])), save_size=saves[-1].stat().st_size,
                       save_sha256=hashlib.sha256(saves[-1].read_bytes()).hexdigest())
+    if o.strict_mods:
+        result['mods_unchanged'] = workshop.inspect_set(paths)['mods'] == manifest['mods']
     (folder / 'result.json').write_text(json.dumps(result, indent=1))
     print(json.dumps(result, indent=1))
 

@@ -7,6 +7,7 @@ compared except the values that change with every run (see without_clock).
 Exit status: 0 identical, 1 different, 2 an autosave is missing or unreadable.
 """
 import argparse
+from datetime import datetime
 from collections import Counter
 import hashlib
 import io
@@ -205,6 +206,21 @@ def main():
             p.error(f'{run} is not a directory')
     print(f'A = {o.a}\nB = {o.b}\n')
     timing(o.a, o.b)
+    strict = any((run / 'workshop.json').exists() for run in (o.a, o.b))
+    failures = []
+    if strict:
+        import workshop
+        try:
+            failures = workshop.validate_runs(o.a, o.b)
+            start = datetime.fromisoformat(json.loads((o.a / 'workshop.json').read_text())['start'])
+            if digest(o.a / 'save games/input.v3') != digest(o.b / 'save games/input.v3'):
+                failures.append('different input saves')
+        except (OSError, KeyError, ValueError) as error:
+            print(f'Workshop verification incomplete: {error}')
+            return 2
+        print('Workshop checks:', ', '.join(failures) if failures else 'same playset, stable definitions and matching error logs')
+        if any(load_result(run).get('exit') != 0 for run in (o.a, o.b)):
+            print('WARNING: abnormal game exit. Equality does not certify stability.')
 
     saves = [final_save(o.a), final_save(o.b)]
     print('\nfinal autosaves')
@@ -222,7 +238,10 @@ def main():
         return 2
     verdict = 'IDENTICAL' if same else 'DIFFERENT'
     print(f'contents: {verdict}' + ('' if meta else ' (ZIP members; the metadata before the ZIP differs)'))
-    return 0 if same and dates[0] == dates[1] else 1
+    if strict and dates[0] <= start:
+        print('No checkpoint after the beginning of the window')
+        return 1
+    return 0 if same and dates[0] == dates[1] and not failures else 1
 
 
 if __name__ == '__main__':

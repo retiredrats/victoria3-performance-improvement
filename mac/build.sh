@@ -16,6 +16,7 @@ for test in mac/tests/*_test.cpp; do
   { c++ $flags -UNDEBUG "$test" -lz -o "$tmp/$name" && "$tmp/$name"; } & pids="$pids $!"
 done
 python3 mac/tests/compare_test.py & pids="$pids $!"
+python3 -B mac/tests/workshop_test.py & pids="$pids $!"
 for pid in $pids; do wait "$pid"; done
 c++ $flags -dynamiclib $objects -framework ApplicationServices -framework Metal -lobjc -lz -o "$out/libv3perf.dylib"
 cp LICENSE "$out/LICENSE"  # the licence requires every distributed copy to carry it

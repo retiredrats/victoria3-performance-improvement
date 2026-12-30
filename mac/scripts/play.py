@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """带性能补丁启动 Victoria 3（macOS arm64）。
 
-用法: play.py [--check] [游戏参数...]
+用法: play.py [--check] [--mod-aware] [游戏参数...]
   --check   只检查补丁和游戏版本，不启动
+  --mod-aware   检查当前模组组合并按内容选择实验优化。可搭配 --check 预览。
 其余参数原样传给游戏。补丁日志写在 .local/play.log。
 """
 import os
@@ -80,7 +81,34 @@ def verify():
                       '想玩请直接从 Steam 启动原版；补丁要针对新版本重新验证后才能用。')
 
 
-def launch(arguments):
+def mod_profile(arguments):
+    import json
+    import workshop
+    folder = workshop.USER
+    for arg in arguments:
+        if arg.startswith('-userdir='):
+            folder = Path(arg.partition('=')[2]).expanduser().resolve()
+            if not Path(arg.partition('=')[2]).is_absolute():
+                raise Problem('--mod-aware 需要绝对路径形式的 -userdir。')
+        elif arg == '-userdir':
+            raise Problem('请使用 -userdir=绝对路径。')
+    try:
+        content = json.loads((folder / 'content_load.json').read_text('utf-8-sig'))
+        report = workshop.inspect_set([Path(m['path']) for m in content['enabledMods']])
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise Problem(f'无法核对模组组合，未启动游戏。{exc}') from exc
+    options = workshop.profile(report)
+    off = set(os.environ.get('V3PERF_OFF', '').split(','))
+    for key, parent in [('V3PERF_GRAIN', 'balance'), ('V3PERF_WIDE_NEEDS', 'substitution')]:
+        if parent in off or 'all' in off or key in os.environ:
+            options.pop(key, None)
+    print(f"已选 {len(report['mods'])} 个模组，发现 {len(report['shared_paths'])} 个同名定义文件。")
+    print('本次自动添加的实验选项为 ' + (', '.join(options) or '无') + '。')
+    print('检查仅覆盖模组声明与文件清单，尚需实机验证。')
+    return options
+
+
+def launch(arguments, options):
     # 注入一份副本: 游戏运行时重新编译，不会改到它正在用的文件。
     STAGE.mkdir(parents=True, exist_ok=True)
     library = STAGE / DYLIB.name
@@ -89,6 +117,7 @@ def launch(arguments):
     os.replace(fresh, library)
     env = dict(os.environ, SteamAppId=APP_ID, SteamGameId=APP_ID,
                DYLD_INSERT_LIBRARIES=str(library), V3PERF_LOG=str(LOG))
+    env.update(options)
     print(f'启动游戏，补丁日志: {LOG}', flush=True)
     os.chdir(GAME / 'binaries')
     os.execve(str(EXE), [str(EXE), *arguments], env)
@@ -101,10 +130,11 @@ def main(argv):
         return 0
     try:
         verify()
+        options = mod_profile(argv) if '--mod-aware' in argv else {}
         if '--check' in argv:
             print('检查通过: 补丁和游戏版本一致。')
             return 0
-        launch(argv)
+        launch([a for a in argv if a != "--mod-aware"], options)
     except Problem as problem:
         print(problem, file=sys.stderr)
         return 1
