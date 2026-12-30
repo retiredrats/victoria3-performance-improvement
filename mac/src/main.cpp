@@ -56,6 +56,7 @@ Feature features[] = {
     {"naval", naval::collect, naval::report},
     {"army_power", army_power::collect, army_power::report},
     {"unit_count", unit_count::collect, unit_count::report},
+    {.name = "market_interest", .collect = market_interest::collect, .report = market_interest::report, .experiment = "V3PERF_MODERN"},
     {"state_trades", state_trades::collect, state_trades::report},
     {"substitution", substitution::collect, substitution::report},
     {"token_write", token_write::collect, token_write::report},

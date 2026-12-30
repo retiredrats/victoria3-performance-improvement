@@ -96,7 +96,8 @@ bool same(const ModifierMap& a, const ModifierMap& b) {
 }
 } // namespace
 
-int main() {
+template<bool masked>
+int exercise() {
     std::mt19937_64 random(3);
     const auto pick = [&](int n) { return static_cast<int>(random() % static_cast<unsigned>(n)); };
     std::uint64_t checks = 0, failures = 0, entries = 0, emplaced = 0, moved = 0;
@@ -147,7 +148,7 @@ int main() {
             if (!s->value) game_erase(reference, s);
             if (!(expected[e.type] += by)) expected.erase(e.type);
         }
-        const auto result = add_modifiers(to, from, factor, wanted, categories.data(), types, game_grow,
+        const auto result = add_modifiers<masked>(to, from, factor, wanted, categories.data(), types, game_grow,
                                           [&](ModifierMap& m, const ModifierKey& key, std::int64_t value, std::int64_t by, std::int32_t& done) {
                                               bool is_new;
                                               ++done, ++emplaced;
@@ -159,7 +160,8 @@ int main() {
         for (const auto& [type, value] : expected)
             if (ModifierTable::at(&to)[ModifierKey(static_cast<std::uint16_t>(type))] != value) ++failures;
         for (std::size_t i = 0; i + 1 < slots_of(to); ++i) moved += to.slots[i].distance > 1;
-        to.clear();
+        if (masked) to.clear_groups();
+        else to.clear();
         if (to.count) ++failures;
         for (std::size_t i = 0; i + 1 < slots_of(to); ++i) failures += to.slots[i].distance != 0;
         std::free(to.slots), std::free(from.slots), std::free(reference.slots);
@@ -169,3 +171,5 @@ int main() {
                 static_cast<unsigned long long>(emplaced), static_cast<unsigned long long>(failures));
     return failures || !emplaced || !moved;
 }
+
+int main() { return exercise<false>() || exercise<true>(); }

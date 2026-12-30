@@ -1,6 +1,7 @@
 #pragma once
 #include "fixed.hpp"
 #include "read.hpp"
+#include <bit>
 #include <cmath>
 #include <cstdint>
 
@@ -58,6 +59,25 @@ struct ModifierMap {
         }
     }
 
+    // Count and zero eight distance bytes independently. The count includes
+    // occupied slots only, so the sentinel is never touched.
+    void clear_groups() {
+        auto* p = slots;
+        while (count >= 8) {
+            int used = 0;
+            for (int i = 0; i < 8; ++i) {
+                used += p[i].distance != 0;
+                p[i].distance = 0;
+            }
+            count -= used;
+            p += 8;
+        }
+        for (; count > 0; ++p) {
+            count -= p->distance != 0;
+            p->distance = 0;
+        }
+    }
+
     void erase(ModifierSlot* slot) {
         for (; slot[1].distance > 1; ++slot) {
             slot[0] = slot[1];
@@ -97,7 +117,30 @@ static_assert(sizeof(ModifierMap) == 0x20);
 // Adds factor times every entry of `from` whose type has one of the wanted categories, and returns
 // how many there were. The game grows the table: grow(to, power of two) and
 // emplace(to, key, value, factor, applied), which returns the slot of the new entry.
-template<class Grow, class Emplace>
+// Walk occupied slots in table order, keeping an eight-slot mask in a
+// register instead of compacting indices through one dependent store chain.
+template<class Visit>
+inline void visit_masked(const ModifierMap& from, Visit visit) {
+    const int size = from.mask + 1 + from.longest;
+    int left = from.count, start = 0;
+    for (; left > 0 && start + 8 <= size; start += 8) {
+        unsigned bits = 0;
+        for (int j = 0; j < 8; ++j)
+            bits |= unsigned(from.slots[start + j].distance != 0) << j;
+        while (bits) {
+            visit(from.slots[start + std::countr_zero(bits)]);
+            bits &= bits - 1;
+            --left;
+        }
+    }
+    for (; left > 0 && start < size; ++start)
+        if (from.slots[start].distance) {
+            visit(from.slots[start]);
+            --left;
+        }
+}
+
+template<bool masked = false, class Grow, class Emplace>
 std::int32_t add_modifiers(ModifierMap& to, const ModifierMap& from, std::int64_t factor, std::uint64_t wanted, const std::uint64_t* categories,
                            std::int32_t types, Grow&& grow, Emplace&& emplace) {
     std::int32_t applied = 0;
@@ -106,41 +149,45 @@ std::int32_t add_modifiers(ModifierMap& to, const ModifierMap& from, std::int64_
     const int power = room < 2 ? 3 : std::max(32 - __builtin_clz(static_cast<std::uint32_t>(room - 1)), 3);
     if (1 << power > to.mask + 1) grow(to, power);
 
-    constexpr int kBatch = 32;
-    int used[kBatch];
-    const int size = from.mask + 1 + from.longest;
-    std::int32_t left = from.count;
-    for (int begin = 0; begin < size && left > 0; begin += kBatch) {
-        int n = 0;
-        for (int i = begin, end = std::min(begin + kBatch, size); i < end; ++i) {
-            used[n] = i;
-            n += from.slots[i].distance != 0;
+    const auto apply = [&](const ModifierSlot& entry) {
+        if (entry.type >= types || !(categories[entry.type] & wanted)) return;
+        const auto by = factor == fixed::kOne ? entry.value : fixed::mul(factor, entry.value);
+        const ModifierKey key(entry.type);
+        auto* slot = to.slots + (static_cast<std::int32_t>(key.hash) & to.mask);
+        std::uint8_t distance = 1;
+        bool known = false;
+        if (slot->distance) {
+            do {
+                if ((known = slot->type == key.type)) break;
+                ++distance;
+                ++slot;
+            } while (slot->distance >= distance);
         }
-        left -= n;
-        for (int i = 0; i < n; ++i) {
-            const auto& entry = from.slots[used[i]];
-            if (entry.type >= types || !(categories[entry.type] & wanted)) continue;
-            const auto by = factor == fixed::kOne ? entry.value : fixed::mul(factor, entry.value);
-            const ModifierKey key(entry.type);
-            auto* slot = to.slots + (static_cast<std::int32_t>(key.hash) & to.mask);
-            std::uint8_t distance = 1;
-            bool known = false;
-            if (slot->distance) {
-                do {
-                    if ((known = slot->type == key.type)) break;
-                    ++distance;
-                    ++slot;
-                } while (slot->distance >= distance);
+        if (known) {
+            slot->value = fixed::wrap_add(slot->value, by);
+            ++applied;
+        } else if (to.insert(slot, key.hash, distance, key.type, by)) {
+            ++applied;
+        } else {
+            slot = emplace(to, key, entry.value, factor, applied);
+        }
+        if (!slot->value) to.erase(slot);
+    };
+    if constexpr (masked) {
+        visit_masked(from, apply);
+    } else {
+        constexpr int kBatch = 32;
+        int used[kBatch];
+        const int size = from.mask + 1 + from.longest;
+        std::int32_t left = from.count;
+        for (int begin = 0; begin < size && left > 0; begin += kBatch) {
+            int n = 0;
+            for (int i = begin, end = std::min(begin + kBatch, size); i < end; ++i) {
+                used[n] = i;
+                n += from.slots[i].distance != 0;
             }
-            if (known) {
-                slot->value = fixed::wrap_add(slot->value, by);
-                ++applied;
-            } else if (to.insert(slot, key.hash, distance, key.type, by)) {
-                ++applied;
-            } else {
-                slot = emplace(to, key, entry.value, factor, applied);
-            }
-            if (!slot->value) to.erase(slot);
+            left -= n;
+            for (int i = 0; i < n; ++i) apply(from.slots[used[i]]);
         }
     }
     return applied;

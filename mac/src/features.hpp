@@ -214,6 +214,11 @@ void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
 void report();
 }
 
+namespace v3mac::market_interest {
+void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
+void report();
+}
+
 namespace v3mac::state_trades {
 void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
 void report();

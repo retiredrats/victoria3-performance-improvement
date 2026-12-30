@@ -28,20 +28,24 @@ std::uint64_t shadow = 0;
 thread_local std::uint64_t turn = 0;
 std::atomic<std::uint64_t> calls, declined, clears, checked, mismatched;
 Split split, split_clear;
+bool modern;
 
 bool ours(ModifierMap& to, std::uint64_t wanted, const ModifierMap& from, std::int64_t factor, std::int32_t& applied) {
-    if (!factor) return applied = 0, true;
+    if (!factor || (modern && !from.count && !multiplayer())) return applied = 0, true;
     const void* types = db_access::database(at<void*>(0x106c6c280));  // CModifierTypeDefinitionDatabase
     if (!types || read<std::uint32_t>(types, 0xf30) || &to == &from) return false;
     const auto count = read<std::int32_t>(types, 0xfdc);
     if (count != read<std::int32_t>(types, 0xbc)) return false;
-    applied = add_modifiers(to, from, factor, wanted, read<const std::uint64_t*>(types, 0xfd0), count, rehash,
-                            [](ModifierMap& map, const ModifierKey& key, const std::int64_t& value, std::int64_t by, std::int32_t& done) {
-                                const Applied with{by, &done};
-                                const Entry entry{&with, &value};
-                                const Entry* const lazy = &entry;
-                                return emplace(map, key.hash, &key.type, &lazy).slot;
-                            });
+    const auto insert = [](ModifierMap& map, const ModifierKey& key, const std::int64_t& value,
+                           std::int64_t by, std::int32_t& done) {
+        const Applied with{by, &done};
+        const Entry entry{&with, &value};
+        const Entry* const lazy = &entry;
+        return emplace(map, key.hash, &key.type, &lazy).slot;
+    };
+    const auto* categories = read<const std::uint64_t*>(types, 0xfd0);
+    applied = modern ? add_modifiers<true>(to, from, factor, wanted, categories, count, rehash, insert)
+                     : add_modifiers(to, from, factor, wanted, categories, count, rehash, insert);
     return true;
 }
 
@@ -94,7 +98,8 @@ std::int32_t on_add(ModifierMap& to, std::uint64_t wanted, const ModifierMap& fr
 void on_clear(void* modifier) {
     auto& map = *reinterpret_cast<ModifierMap*>(static_cast<std::uint8_t*>(modifier) + 0x10);
     const auto replacement = [&] {
-        map.clear();
+        if (modern && !multiplayer()) map.clear_groups();
+        else map.clear();
         native_clear(modifier);  // the rest of it
     };
     if (counting()) [[unlikely]] {
@@ -107,6 +112,9 @@ void on_clear(void* modifier) {
 } // namespace
 
 void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks) {
+    const auto* mode = std::getenv("V3PERF_MODERN");
+    modern = mode && !std::strcmp(mode, "1");
+    if (modern) log("modern: grouped modifier updates");
     if (const char* text = std::getenv("V3PERF_SHADOW")) shadow = std::strtoull(text, nullptr, 10);
     db_access::want_goods(symbols);
 #define V3_TABLE "__ZN22CPdxRobinHoodTableBaseI18CPdxRobinHoodTableIN12NPdxMapEntry9SMapEntryIN15NJominiModifier13EModifierTypeE11CFixedPointEENS1_12SEntryHasherI8SPdxHashIS4_vES6_EENS1_12SEntryEqualsINSt3__18equal_toIS4_EES6_EEEN18NPdxRobinHoodTable6SEntryES6_SA_SF_E"

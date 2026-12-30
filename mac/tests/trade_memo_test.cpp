@@ -51,8 +51,7 @@ Values calculate(const Changes& c, int kind, int g, const std::vector<GoodsSet>&
     return {{sum, sum + 1, sum + 2, sum + 3, sum + 4, sum + 5}};
 }
 
-void game() {
-    const int goods = 1 + pick(kMaxGoods);
+void game(bool sparse, int goods) {
     std::vector<GoodsSet> shared(static_cast<std::size_t>(goods));
     for (int g = 0; g < goods; ++g) shared[static_cast<std::size_t>(g)].add(static_cast<std::uint32_t>(g));
     for (int n = pick(10); n--;) {  // needs
@@ -62,11 +61,14 @@ void game() {
     }
     TradeMemo memo;
     memo.start(pick(kMaxGoods) + 1);
-    memo.start(goods);
+    memo.start(goods, sparse);
     Changes c;
     for (int round = 0; round < 60; ++round) {
         std::vector<char> touched(static_cast<std::size_t>(goods));
         const auto before = c;
+        if (round == 10)
+            for (int g = 0; g < goods; ++g) c.set(0, g, g + 1, goods, false);
+        if (round == 11) c.pool[0] = {}, c.store[0].clear();
         for (int n = pick(round ? 4 : 40); n--;) {
             const int p = pick(kPools), g = pick(goods);
             c.set(p, g, pick(5) - 2, goods, pick(4) == 0);
@@ -102,7 +104,11 @@ void game() {
 } // namespace
 
 int main() {
-    for (int i = 0; i < 400; ++i) game();
+    for (const bool sparse : {false, true}) {
+        rng.seed(11);
+        for (const int goods : {1, 59, 63, 64, 65, 83, 127, 128}) game(sparse, goods);
+        for (int i = 0; i < 400; ++i) game(sparse, 1 + pick(kMaxGoods));
+    }
     std::printf("trade_memo_test: %ld checks, %ld known, %ld failures\n", checks, hits, failures);
     return failures != 0;
 }

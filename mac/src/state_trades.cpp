@@ -9,6 +9,7 @@
 #include "trade_memo.hpp"
 #include <atomic>
 #include <cstdlib>
+#include <cstring>
 
 // Every state that may trade tries all goods in both directions and keeps the best. For each of them
 // the game walks through all treaties of the country to see whether one forbids it, and to predict the
@@ -44,7 +45,7 @@ const void* (*lookup_state)(const void* ref);
 void (*allocate)(void* pool);
 
 std::uint64_t shadow = 0;
-bool count = false;
+bool count = false, modern = false;
 thread_local std::uint64_t turn = 0;
 Freeze freeze;  // treaties do not change while states choose their trades
 FrozenMemo<15> memo;
@@ -144,7 +145,7 @@ TradeMemo* adopt(const void* state, const void* changes) {
         auto* e = entry(state, true);
         if (!e) return nullptr;
         if (e->period != period) {
-            e->memo.start(goods());
+            e->memo.start(goods(), modern);
             e->period = period;
         }
         found = &e->memo;
@@ -215,7 +216,7 @@ Trade on_most(const void* state, const void* changes, void* random) {
 int on_reduce(void* state, int units, void* changes, void* random) {
     if (units < 2 || !ready || !freeze.period() || multiplayer()) return native_reduce(state, units, changes, random);
     thread_local TradeMemo memo;
-    memo.start(goods());
+    memo.start(goods(), modern);
     const Context before = context;
     context.reducing = &memo;
     const int result = native_reduce(state, units, changes, random);
@@ -292,6 +293,9 @@ void on_revenue(void* trade, const void* changes) {
 } // namespace
 
 void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks) {
+    const auto* mode = std::getenv("V3PERF_MODERN");
+    modern = mode && !std::strcmp(mode, "1");
+    if (modern) log("modern: sparse state trade refresh");
     static void* targets[8];
     if (const char* every = std::getenv("V3PERF_SHADOW")) shadow = std::strtoull(every, nullptr, 10);
     count = counting() && !Split::on();

@@ -1,6 +1,7 @@
 #pragma once
 #include "read.hpp"
 #include <arm_neon.h>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -38,6 +39,41 @@ class TradeMemo {
     std::unique_ptr<std::int64_t[]> seen_;  // the tables of the last refresh(), zero where a pool has no number
     std::unique_ptr<Values[]> values_;
     GoodsSet known_[kKinds];
+    GoodsSet present_[kPools]{};
+    bool sparse_ = false;
+
+    // A round typically changes a few products, even in larger modern markets.
+    // A cleared bit can leave a stale nonzero array element, so visit the union
+    // of the old and new masks and explicitly clear goods that disappeared.
+    void update(const void* changes, int p, GoodsSet& changed) {
+        const auto* table = pool(changes, p);
+        auto* seen = &seen_[p * goods_];
+        if (!sparse_) return take(table, seen, changed);
+        GoodsSet current;
+        if (read<std::int32_t>(table, 0x14)) {
+            current.word[0] = read<std::uint64_t>(table, 0x20);
+            if (goods_ < 64) current.word[0] &= (std::uint64_t{1} << goods_) - 1;
+            if (goods_ > 64) {
+                current.word[1] = read<std::uint64_t>(table, 0x28);
+                if (goods_ < 128) current.word[1] &= (std::uint64_t{1} << (goods_ - 64)) - 1;
+            }
+        }
+        auto visit = present_[p];
+        present_[p] = current;
+        visit.add(current);
+        if (!(visit.word[0] | visit.word[1])) return;
+        if ((std::popcount(visit.word[0]) + std::popcount(visit.word[1])) * 4 > goods_)
+            return take(table, seen, changed);
+        const auto* amounts = read<const std::int64_t*>(table, 8);
+        visit.all([&](std::uint32_t i) {
+            const auto now = current.has(i) ? amounts[i] : 0;
+            if (now != seen[i]) {
+                changed.add(i);
+                seen[i] = now;
+            }
+            return true;
+        });
+    }
 
     static std::int64_t number(const void* pool, std::uint32_t good) {  // CGoodsPool::Get
         return read<std::uint64_t>(pool, 0x20 + good / 64 * 8) >> (good & 63) & 1 ? read<const std::int64_t*>(pool, 8)[good] : 0;
@@ -66,8 +102,10 @@ class TradeMemo {
 
 public:
     // Forgets everything.
-    void start(std::int32_t goods) {
-        if (goods != goods_) {
+    void start(std::int32_t goods, bool sparse = false) {
+        if (goods != goods_ || sparse != sparse_) {
+            sparse_ = sparse;
+            for (auto& mask : present_) mask.clear();
             seen_ = std::make_unique<std::int64_t[]>(static_cast<std::size_t>(goods * kPools));
             values_ = std::make_unique<Values[]>(static_cast<std::size_t>(goods * kKinds));
             goods_ = goods;
@@ -81,10 +119,10 @@ public:
         for (std::int32_t p = 0; p < kPools; ++p)
             if (const auto size = read<std::int32_t>(pool(changes, p), 0x14); size && size != goods_) return false;
         GoodsSet stale;
-        take(pool(changes, 0), &seen_[0], stale);
+        update(changes, 0, stale);
         const GoodsSet supplied = stale;
         supplied.all([&](std::uint32_t good) { stale.add(shared[good]); return true; });
-        for (std::int32_t p = 1; p < kPools; ++p) take(pool(changes, p), &seen_[p * goods_], stale);
+        for (std::int32_t p = 1; p < kPools; ++p) update(changes, p, stale);
         for (auto& set : known_) set.drop(stale);
         return true;
     }
