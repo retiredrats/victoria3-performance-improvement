@@ -1,6 +1,6 @@
 # Victoria 3 性能补丁 · Apple Silicon
 
-《维多利亚 3》Steam macOS 版 `1.15.3`（build 27028128，arm64）的原生移植。**没有复现 Windows 版的全部功能**，保证的是模拟结果与未打补丁的游戏一致。只在无 Mod 的原版和只开 Victorian Century 的游戏上测试。
+《维多利亚 3》Steam macOS 版 `1.15.3`（build 27028128，arm64）的原生移植。**没有复现 Windows 版的全部功能**，以保持单机模拟结果为目标。下文历史成绩来自原移植分支。本 fork 的组合测试范围见[整合记录](docs/INTEGRATION.md)。
 
 - [FEASIBILITY.md](docs/FEASIBILITY.md)：可行性分析与风险
 - [PORTING.md](docs/PORTING.md)：与 Windows 版逐项对照、后续顺序
@@ -17,6 +17,22 @@ python3 mac/scripts/play.py     # 带补丁启动游戏（Steam 需已登录）
 ```
 
 不修改游戏文件，也不改存档格式。直接从 Steam 启动就是原版。Mod 组合沿用官方启动器上次选择的那一套，要更换请先在官方启动器里选好。日志在 `.local/play.log`，出现 `active features=…` 表示已生效。游戏更新后版本不符，启动器会拒绝启动；补丁自身也会再核对一次并停用。
+
+## 本分支的实验选项
+
+以下三个选项默认关闭，可以分别启用。新组合只在无模组单机上做过短测。请先备份存档。不要同时加载旧版 V3Pace。
+
+```sh
+V3PERF_ADAPTIVE=1 V3PERF_QUEUE_INDEX=1 V3PERF_ISQRT_MEMO=1 python3 mac/scripts/play.py
+```
+
+| 开关 | 作用 | 关闭或回退 |
+|---|---|---|
+| `V3PERF_ADAPTIVE=1` | 在无人操作的五速重负载阶段，允许将画面间隔从默认 50 ms 放宽到 100 ms，画面可能降到约 10 FPS | 依赖 `pace`。恢复操作或离开重负载时取消延长 |
+| `V3PERF_QUEUE_INDEX=1` | 用 V3Pace 的跨国队列索引、建筑上限和建造条件缓存替换原有队列计数模块 | 取消变量可恢复基础版。`V3PERF_OFF=queue_valid` 关闭两者。抽检不符时回退游戏原版 |
+| `V3PERF_ISQRT_MEMO=1` | 各工作线程独立复用相同定点输入的原版开方结果 | `V3PERF_OFF=isqrt_memo` 可单独关闭。抽检不符时回退游戏原版 |
+
+[只读计时器](../docs/BENCHMARKING.md)支持对现有日志计时。计时器不依赖原生补丁。
 
 ## 功能
 
@@ -79,7 +95,7 @@ python3 mac/scripts/play.py     # 带补丁启动游戏（Steam 需已登录）
 | `V3PERF_GUI_MS=0..1000` | 无操作时界面数值的刷新间隔，`0` 关闭，默认 200 |
 | `V3PERF_PACE_ALWAYS=1` | 测速用：忽略键鼠输入 |
 | `V3PERF_SHADOW=N` | 每 N 次调用让原版同时计算并比对，日志中 `mismatched` 必须为 0。`V3PERF_SHADOW_ONLY=功能,功能` 只校验指定的功能，快得多 |
-| `V3PERF_SPLIT=1` | 同一局里让原版与新代码轮流处理调用，分别计时（支持 `pop_set`、`migration_sort`、`migration_scan`、`migration_table`、`movement_predict`、`queue_valid`、`ship_usage`、`path_reach`、`route_memo`、`unit_supply`、`unit_count`、`naval`、`army_power`、`state_trades`、`substitution`、`yield`，以及 `invest_parallel`、`order_memo`、`legitimacy`、`goods_pool`、`prestige_cost`、`pop_strength`、`sol_modifiers`、`unit_modifier`、`modifier_add`、`flag_strings`）；`db_access` 改为启动后测一次单次调用的耗时 |
+| `V3PERF_SPLIT=1` | 扩展队列索引不支持此选项，测试队列时先取消 `V3PERF_QUEUE_INDEX`。同一局里让原版与新代码轮流处理调用，分别计时（支持 `pop_set`、`migration_sort`、`migration_scan`、`migration_table`、`movement_predict`、`queue_valid`、`ship_usage`、`path_reach`、`route_memo`、`unit_supply`、`unit_count`、`naval`、`army_power`、`state_trades`、`substitution`、`yield`，以及 `invest_parallel`、`order_memo`、`legitimacy`、`goods_pool`、`prestige_cost`、`pop_strength`、`sol_modifiers`、`unit_modifier`、`modifier_add`、`flag_strings`）；`db_access` 改为启动后测一次单次调用的耗时 |
 | `V3PERF_DIAG=1` | 启用 `diag`。只计时，不启用热路径计数，对耗时没有可测的影响 |
 | `V3PERF_TEST_PORTRAIT=10:人物,人物…` | 测试用：从第 10 个 tick 起，每个 tick 替界面发一条肖像命令，人物填存档 `character_manager` 里的编号 |
 | `V3PERF_TEST_SAVE=N` | 测试用：每次自动存档前，先写 N 份玩家平时得到的那种二进制压缩存档（`played.v3`），并在日志里记录耗时 |

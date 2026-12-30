@@ -1,10 +1,12 @@
 # 移植进度：与 Windows 版逐项对照
 
-对照对象是上游 `v0.5.1`（清单见 [ARCHITECTURE.md](../../docs/ARCHITECTURE.md) 第 2 节），已合并到 PR #16。**Mac 版没有复现全部功能。** 它保证的是模拟结果与未打补丁的游戏一致，不是功能与 Windows 版相同。
+对照对象是上游 `v0.5.1`（清单见 [ARCHITECTURE.md](../../docs/ARCHITECTURE.md) 第 2 节），已合并到 PR #16。**Mac 版没有复现全部功能。** 目标是保持模拟结果一致。实验项默认关闭，验证范围见[整合记录](INTEGRATION.md)。
 
 **范围**：只针对无 Mod 的原版和只开 Victorian Century 的游戏，其他 Mod 组合不测试。联机功能不移植，联机时补丁自动走原版。
 
 ## 对照表
+
+**实验** = 已有可选实现，收益和长期一致性仍待验证。
 
 状态含义：**已覆盖** = 同一处浪费已消除；**部分** = 目标相同，但只做了一部分；**待做** = 有数据支持；**待测** = 还没有在 Mac 上测过占比；**不做** = 理由见备注。
 
@@ -14,7 +16,7 @@
 | `migration_direct_lookup` | 已覆盖 | `migration_lookup` |
 | `copy_slots` | 已覆盖 | `migration_lookup` 不再复制整表，无需复用复制缓冲 |
 | `smart_pace` | 已覆盖 | `pace` 管 tick 之内，`frame_pace` 管整个主循环：最高速、未暂停时，无键鼠输入约 20 帧/秒，有输入按显示器刷新率和游戏设置限帧，tick 结束即唤醒主循环，读档后 4 天内不启用。上游跳过画面时没有补动画时间，这里补了。两个线程之间的轮询由 `wake` 改成事件唤醒 |
-| `queue_eval_fast`、`invest_priority_fast` | 已覆盖 | `queue_valid`：入队后校验队列时维护有效订单数。`invest`：缓存评分期间 4 个与候选建筑无关的查询。`invest_parallel`：每单之后的重新打分先并行预演，见下文“自治投资” |
+| `queue_eval_fast`、`invest_priority_fast` | 已覆盖 | `queue_valid`：入队后校验队列时维护有效订单数。可选的 `queue_index` 还缓存跨国计数、上限及建造条件。`invest`：缓存评分期间 4 个与候选建筑无关的查询。`invest_parallel`：每单之后的重新打分先并行预演，见下文“自治投资” |
 | `pop_set_fast` | 已覆盖 | `pop_set`：记住每个人口上次出现的位置，不对时用 NEON 扫描。上游维护精确的影子索引，要加锁并处理读档失效；这里的位置只是提示，取用前核对，见下文“人口与加成” |
 | `migration_commit_fast` | 部分 | 计算阶段：`migration_sort` 每州只评分一次，`migration_scan` 每个文化只筛选一次人口，`migration_table` 每个文化只评判一次目的地。提交阶段（`DoMigration`）约 2.8%，尚未处理 |
 | `cnpm_fast` | 已覆盖 | `movement_predict`。上游用多线程算出精确支持率；调用处只拿它和门槛比较，所以这里按影响从大到小计算，上下界能定结论就停，单线程即可 |
@@ -26,12 +28,12 @@
 | `military_gui_cache` | 暂缓 | `frame_pace` 之后界面更新只占很小一部分 |
 | `map_diorama_opt`、`marker_diff_fast` | 待测 | 地图类，需要看主线程 |
 | `compact_save` | 已覆盖 | 上游预留缓冲区。Mac 上慢在写标记时抢锁和压缩线程太少，由 `token_write`、`save_zip` 处理，见下文“自动存档” |
-| `adaptive_pace` | 暂缓 | 在重 tick 里把画面间隔拉到 150 ms。限帧后 tick 内等锁只剩约 6%，再拉长会明显卡顿 |
+| `adaptive_pace` | 实验 | `V3PERF_ADAPTIVE=1` 在五速重 tick 期间允许将画面间隔延长到 100 ms |
 | `wait` | 已覆盖 | `yield`。上游改成短自旋；Mac 上的问题不同，是 `sched_yield` 会压低调用者的优先级，换一种让出方式即可。收益小，主要是减少停顿 |
 | `yield_fast_skip` | 待测 | 调度类 |
 | `state_trades_fast` | 已覆盖 | `state_trades`，见下文“州贸易” |
 | `market_delta_fast`、`goods_price_fast` | 部分 | 经济类。州贸易试算价格时最贵的替代消费预测由 `substitution` 处理 |
-| `fast_isqrt` | 待测 | 定点数开方 |
+| `fast_isqrt` | 实验 | `isqrt_memo` 按完整输入复用原生定点数结果，保留 Mac 版迭代和舍入规则。与 Windows 整数算法不同 |
 | `supply_astar_fast` | 已覆盖 | `path_reach` 和 `route_memo`。上游在一轮 `UpdateAI` 内缓存路线和通行权。Mac 版先从目的地反向判断是否走得通，能走通的再在同一目标内缓存，见下文“AI 的军队” |
 | `astar_fast` | 部分 | 单一海路或陆路的搜索（`FindPathImpl`）。走不通的由 `path_reach` 提前返回，能走通的仍是原版算法 |
 | `modifiers` | 已覆盖 | `modifier_add`。早先按 8 Mod 存档估为 0.5%，但原版 1880 里合并加成占单个工作线程的 17%，清空加成表另占 9% |

@@ -14,6 +14,8 @@
 
 </div>
 
+**Apple Silicon users** can find the experimental single-player [Mac port](mac/README.md) and its [validation notes](mac/docs/INTEGRATION.md) in this fork. The following instructions and benchmarks apply to Windows.
+
 V3 Performance uses MinHook to optimize thread scheduling, Speed-5 rendering, multiplayer checksums and simulation work at runtime for **both single-player and multiplayer**. It targets late-game slowdowns, especially weekly construction updates in large modded campaigns.
 
 **Read the [installation guide](#installation) before copying files.** Keep any existing `version.dll` in `binaries` until you identify it. Launch the game with `V3Performance\Play.exe` after installation.
