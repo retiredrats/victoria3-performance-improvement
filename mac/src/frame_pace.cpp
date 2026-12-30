@@ -89,7 +89,14 @@ void on_picture(void* idler) {
     native(idler);
     way = pass;
     time = own;  // the music is updated on every pass
-    last = idle && interval ? pace::drawn_at(start, pace::now(), interval) : start;
+    if (idle && interval) {
+        const auto end = pace::now();
+        pace::picture_cost(end - start);
+        last = pace::drawn_at(start, end, interval);
+    } else {
+        pace::picture_cost(0);
+        last = start;
+    }
     drawn.fetch_add(1, std::memory_order_relaxed);
 }
 

@@ -1,8 +1,8 @@
 #include "features.hpp"
+#include "goods_amount.hpp"
 #include "runtime.hpp"
 #include <atomic>
 #include <cstdlib>
-#include <cstring>
 
 // CGoodsPool::Get validates the goods index against the goods database, which costs several
 // thread-local transaction lookups per call. The pool's own bit is only ever set after that same
@@ -16,27 +16,21 @@ std::uint64_t shadow;
 std::atomic<std::uint64_t> checked, mismatched;
 thread_local std::uint64_t turn;
 
-template<class T>
-T read(const void* base, std::size_t offset) {
-    T value;
-    std::memcpy(&value, static_cast<const char*>(base) + offset, sizeof(T));
-    return value;
-}
-
 std::int64_t get(const void* pool, const void* good) {
-    const auto index = read<std::uint32_t>(good, 8);
-    if (index >= 128 || multiplayer()) return native(pool, good);  // also negative: the null good
-    const auto bits = read<std::uint64_t>(pool, 0x20 + index / 64 * 8);
-    return bits >> (index & 63) & 1 ? read<const std::int64_t*>(pool, 8)[index] : 0;
+    std::int64_t value;
+    if (!multiplayer() && amount(pool, read<std::uint32_t>(good, 8), value)) return value;
+    return native(pool, good);
 }
 
 std::int64_t checked_get(const void* pool, const void* good) {
+    if (mismatched.load(std::memory_order_relaxed)) return native(pool, good);
     const auto value = get(pool, good);
     if (++turn % shadow) return value;
     checked.fetch_add(1, std::memory_order_relaxed);
-    if (const auto expected = native(pool, good); expected != value && mismatched.fetch_add(1, std::memory_order_relaxed) < 20)
+    const auto expected = native(pool, good);
+    if (expected != value && !mismatched.fetch_add(1, std::memory_order_relaxed))
         log("goods MISMATCH index=%u native=%lld ours=%lld", read<std::uint32_t>(good, 8), expected, value);
-    return value;
+    return expected;
 }
 
 } // namespace

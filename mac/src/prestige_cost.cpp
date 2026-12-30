@@ -20,7 +20,9 @@ std::atomic<std::uint64_t> calls, with_prestige, checked, mismatched;
 Split split;
 
 std::int64_t ours(const void* pool, std::uint8_t category) {
-    if (read<std::int32_t>(pool, 0x3c) < 1) return 0;
+    const auto entries = read<std::int32_t>(pool, 0x3c);
+    if (multiplayer() || entries < 0) return native(pool, category);
+    if (!entries) return 0;
     const auto goods = db_access::goods();
     return goods.usable() ? fraction(pool, category, goods) : native(pool, category);
 }

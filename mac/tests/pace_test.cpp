@@ -12,7 +12,11 @@ int main() {
     assert(rest(100, 60, 50) == 10 && rest(110, 60, 50) == 0 && rest(500, 60, 50) == 0 && rest(60, 60, 50) == 50);
     assert(rest(59, 60, 50) == 0 && rest(100, 60, 0) == 0);  // the clock went back; switched off
 
-    int a, b;
+    assert(adaptive_interval(50, 249, 24) == 50);
+    assert(adaptive_interval(50, 250, 0) == 100 && adaptive_interval(40, 5, 25) == 100);
+    assert(adaptive_interval(50, -1, 100) == 50 && adaptive_interval(50, 1000, 99) == 50);
+    assert(adaptive_interval(0, 500, 50) == 0);
+    int a = 0, b = 0;
     Ticks t;
     assert(!t.racing(0));
     std::int32_t hours = 1000;
@@ -22,9 +26,11 @@ int main() {
     assert(!t.racing(now));
     run(&a, 1);
     assert(t.racing(now) && t.racing(now + 299) && !t.racing(now + 300));  // paused
-    t.begin(&a, hours += 6, true);
+    t.begin(&a, hours += 6, true, now);
+    assert(t.age(now + 250) == 250);
     assert(t.racing(now + 5000));  // one very long tick
     t.end(now += 5000);
+    assert(t.age(now) < 0);
     assert(t.racing(now));
     run(&a, 40);
     hours -= 600;  // an older save of the same session

@@ -21,9 +21,11 @@ struct Feature {
     void (*start)() = nullptr;     // called once the hooks are in place
     const char* opt_in = nullptr;  // for tests: on if this variable is set, whatever V3PERF_OFF says
     bool on = false;
+    const char* experiment = nullptr;  // opt in with 1, still respects V3PERF_OFF
 };
 Feature features[] = {
     {"ship_queue", ship_queue::collect, ship_queue::report},
+    {.name = "isqrt_memo", .collect = isqrt_memo::collect, .report = isqrt_memo::report, .experiment = "V3PERF_ISQRT_MEMO"},
     {"goods", goods::collect, goods::report},
     {"prestige_cost", prestige_cost::collect, prestige_cost::report},
     {"sol_modifiers", sol_modifiers::collect, sol_modifiers::report},
@@ -94,6 +96,10 @@ __attribute__((constructor)) void start() {
     const char* every = std::getenv("V3PERF_SHADOW");
     const std::string shadow = every ? every : "";
     for (auto& f : features) {
+        if (f.experiment) {
+            const char* flag = std::getenv(f.experiment);
+            if (!flag || std::strcmp(flag, "1")) continue;
+        }
         if (!(f.on = f.opt_in ? std::getenv(f.opt_in) != nullptr : !listed("V3PERF_OFF", f.name, false))) continue;
         const bool checks = !shadow.empty() && listed("V3PERF_SHADOW_ONLY", f.name, true);
         if (checks) setenv("V3PERF_SHADOW", shadow.c_str(), 1);

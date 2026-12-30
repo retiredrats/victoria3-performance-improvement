@@ -1,6 +1,7 @@
 // Random pools: a view with two goods changed reads the same as copies changed the way the game does it,
 // and the original stays as it was.
 #include "../src/goods_view.hpp"
+#include "../src/goods_amount.hpp"
 #include <array>
 #include <cstdio>
 #include <random>
@@ -97,6 +98,19 @@ void round() {
 } // namespace
 
 int main() {
+    Pool test{};
+    std::int64_t data[128]{}, value;
+    expect(goods::amount(&test, 0, value) && !value, "empty");
+    expect(!goods::amount(&test, 128, value) && !goods::amount(&test, UINT32_MAX, value), "invalid index");
+    test.bits[1] = 1ULL << 63;
+    test.size = 128;
+    expect(!goods::amount(&test, 127, value), "missing data");
+    test.amounts = data;
+    test.size = 127;
+    expect(!goods::amount(&test, 127, value), "short data");
+    test.size = 128;
+    data[127] = -55;
+    expect(goods::amount(&test, 127, value) && value == -55, "highest bit");
     for (int i = 0; i < 20000; ++i) round();
     goods_view::View<1, 1> view(std::array<Pool, 1>{}.data());
     expect(!view.add(0, 128, 1, 128) && !view.add(0, 5, 1, 5) && !view.add(0, 0xffffffff, 1, 60), "index out of range");

@@ -5,6 +5,7 @@
 #include "split.hpp"
 #include <atomic>
 #include <cstdlib>
+#include <cstring>
 
 // After every order the game checks both construction queues of the country again. For each order it
 // counts the valid ones of the same state and type, and for farms it walks through all queues twice.
@@ -29,6 +30,7 @@ std::uint64_t shadow = 0;  // compare every Nth answer with the native result; 0
 std::atomic<std::uint64_t> passes, orders, refused, counted, walked, checked, mismatched;
 std::atomic<std::int32_t> longest;
 Split split;
+bool indexed;
 
 Queue first(const void* country) { return {static_cast<const char*>(country) + 0xb00}; }
 Queue second(const void* country) { return {static_cast<const char*>(country) + 0xb68}; }
@@ -153,6 +155,10 @@ int on_walk(const void* state, const PerType* wanted) {
 } // namespace
 
 void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks) {
+    // Both implementations wrap the same validation pass. Register exactly one.
+    const auto* mode = std::getenv("V3PERF_QUEUE_INDEX");
+    indexed = mode && !std::strcmp(mode, "1");
+    if (indexed) return queue_index::collect(symbols, hooks);
     const char* every = std::getenv("V3PERF_SHADOW");
     shadow = every ? std::strtoull(every, nullptr, 10) : 0;
     const auto hook = [&](const char* name, auto& target, auto* replacement, auto& native) {
@@ -168,6 +174,7 @@ void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks) {
 }
 
 void report() {
+    if (indexed) return queue_index::report();
     log("queue_valid passes=%llu orders=%llu longest=%d refused=%llu counted=%llu walked=%llu checked=%llu mismatched=%llu", passes.load(),
         orders.load(), longest.load(), refused.load(), counted.load(), walked.load(), checked.load(), mismatched.load());
     split.report("queue_valid");

@@ -23,11 +23,19 @@ inline int choose(double seconds_since_input, int native, int idle) {
     return seconds_since_input >= kActiveSeconds ? idle : native;
 }
 
+// In unattended speed 5 only, allow a longer interval inside an expensive tick.
+// Stop extending during a stall. Keep the user's configured base interval.
+inline int adaptive_interval(int base, std::int64_t age, std::int64_t cost) {
+    if (base <= 0 || age < 0 || age >= 1000) return base;
+    return age >= 250 || cost >= 25 ? kMaximum : base;
+}
+
 // Whether the game is running at full speed, and for how long. Commands that the interface sends right after a
 // save has been loaded must not move to another tick, so the first days are left alone.
 class Ticks {
 public:
-    void begin(const void* state, std::int32_t hours, bool fastest) {
+    void begin(const void* state, std::int32_t hours, bool fastest, std::int64_t now = 0) {
+        began_ = now;
         const auto step = static_cast<std::int64_t>(hours) - hours_;
         if (state != state_ || step < 0 || step > 24) count_ = 0;
         state_ = state;
@@ -44,6 +52,7 @@ public:
     bool racing(std::int64_t now) const {
         return fastest_ && count_ >= kSettledTicks && (inside_ || now - ended_ < kBetweenTicks);
     }
+    std::int64_t age(std::int64_t now) const { return inside_ && racing(now) ? now - began_ : -1; }
     bool inside() const { return inside_; }
 
 private:
@@ -51,7 +60,7 @@ private:
     std::int32_t hours_ = 0;
     int count_ = 0;
     bool fastest_ = false, inside_ = false;
-    std::int64_t ended_ = 0;
+    std::int64_t ended_ = 0, began_ = 0;
 };
 
 // Milliseconds until the next picture is due.

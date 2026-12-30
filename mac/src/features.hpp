@@ -24,6 +24,7 @@ bool idle();         // nobody has touched the keyboard or mouse for a while
 bool racing();       // the game runs at the highest speed, not paused and not just loaded
 void sleep_until_tick_ends(std::int64_t rest);  // or for a short while, at most `rest` milliseconds
 void simulation_idle();  // called by the simulation when it has nothing left to do; wakes the main thread
+void picture_cost(std::int64_t milliseconds);
 int frame_interval();  // milliseconds between two frames while idle
 }
 
@@ -128,6 +129,16 @@ void report();
 }
 
 namespace v3mac::movement_predict {
+void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
+void report();
+}
+
+namespace v3mac::queue_index {
+void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
+void report();
+}
+
+namespace v3mac::isqrt_memo {
 void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
 void report();
 }
