@@ -107,6 +107,8 @@ def mod_profile(arguments):
         if parent in off or 'all' in off or key in os.environ:
             options.pop(key, None)
     if '--modern' in arguments:
+        if 'V3PERF_OFF' in options:
+            options['V3PERF_OFF'] = ','.join(sorted((off - {''}) | {options['V3PERF_OFF']}))
         if os.environ.get('V3PERF_GRAIN') == '1':
             raise Problem('请取消 V3PERF_GRAIN=1，专项配置不使用额外的短任务分组。')
         if 'all' in off or 'V3PERF_MODERN' in os.environ:

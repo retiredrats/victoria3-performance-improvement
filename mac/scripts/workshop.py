@@ -160,6 +160,7 @@ def profile(report, modern=False):
         options = {'V3PERF_MODERN': '1', 'V3PERF_WIDE_NEEDS': '1', 'V3PERF_GRAIN': '0'}
         if mods[0]['id'] == '2988303719':
             options['V3PERF_CWE_SAFE'] = '1'
+            options['V3PERF_OFF'] = 'goods_pool'
         return options
     if not mods or any(m['declared'] != 'match' for m in mods):
         return {}
