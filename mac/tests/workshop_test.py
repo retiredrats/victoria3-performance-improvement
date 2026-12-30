@@ -85,6 +85,13 @@ class WorkshopTests(unittest.TestCase):
         (b / 'v3perf.log').write_text('active features=balance')
         (b / 'logs/error.log').write_text('[02:03:04]example\n')
         self.assertEqual(ws.validate_runs(a, b), [])
+        # A large mod can rotate every startup line out of the log. Only a
+        # captured observation is an acceptable replacement, not the playset.
+        (b / 'logs/debug.log').write_text('rotated')
+        with self.assertRaises(ValueError):
+            ws.validate_runs(a, b)
+        (b / 'result.json').write_text(json.dumps(dict(mods_unchanged=True, seconds=3, observed_mods=['X'])))
+        self.assertEqual(ws.validate_runs(a, b), [])
         (b / 'logs/debug.log').write_text('Mod:\nY|folder\n\n')
         (b / 'logs/error.log').write_text('[02:03:04]example\nnew\n')
         (b / 'v3perf.log').write_text('active features=balance\nMISMATCH')

@@ -197,8 +197,19 @@ def main():
     began, offset, ticks, used, swap, held = time.perf_counter(), 0, [], {}, {}, {}
     log, sampler, sampled = folder / 'logs/dedicated_server.log', None, False
     try:
+        observed_mods, next_check = None, 0
         while game.poll() is None:
             now = time.perf_counter() - began
+            # Large conversion mods can rotate every launch line out of debug.log
+            # before the first tick. Record only the names, in observed order.
+            if o.strict_mods and observed_mods is None and now >= next_check:
+                next_check = now + 0.5
+                try:
+                    names = workshop.loaded_names(folder / 'logs')
+                    if len(names) >= len(mods):
+                        observed_mods = names
+                except (OSError, ValueError):
+                    pass
             if now > o.timeout:
                 raise TimeoutError(f'timed out after {len(ticks)} ticks')
             if log.exists():
@@ -257,6 +268,7 @@ def main():
         result.update(save_date=str(read_date(saves[-1])), save_size=saves[-1].stat().st_size,
                       save_sha256=hashlib.sha256(saves[-1].read_bytes()).hexdigest())
     if o.strict_mods:
+        result['observed_mods'] = observed_mods
         result['mods_unchanged'] = workshop.inspect_set(paths)['mods'] == manifest['mods']
     (folder / 'result.json').write_text(json.dumps(result, indent=1))
     print(json.dumps(result, indent=1))

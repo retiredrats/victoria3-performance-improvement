@@ -188,7 +188,13 @@ def validate_runs(a, b):
         info = json.loads((run / 'workshop.json').read_text())
         result = json.loads((run / 'result.json').read_text())
         names = [m['name'] for m in info['mods']]
-        if not names or loaded_names(run / 'logs') != names:
+        try:
+            loaded = loaded_names(run / 'logs')
+        except ValueError:
+            if not result.get('observed_mods'):
+                raise
+            loaded = result['observed_mods']
+        if not names or loaded != names or (result.get('observed_mods') and result['observed_mods'] != names):
             failures.append(f'{label}: actual mod names or order changed')
         if not result.get('mods_unchanged'):
             failures.append(f'{label}: definitions changed during run')
